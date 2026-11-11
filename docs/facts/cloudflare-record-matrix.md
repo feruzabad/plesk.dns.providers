@@ -72,6 +72,15 @@ an HTTPS record with parameters was deleted and created again on every
 synchronization and could not be imported. Cloudflare rejects a malformed `ech`
 value with error `9012`.
 
+Validated live through a Plesk change on `2951453.xyz`:
+
+- A 418-character TXT value (a DKIM-style key) was created once. Cloudflare
+  serves it as two strings and returns it through the API as one value; the
+  following synchronizations left it unchanged.
+- An IDN host name is stored by Plesk in its `xn--` form (`host`), with the
+  Unicode form only in `displayHost`. The record was created at Cloudflare under
+  the `xn--` name and left unchanged afterwards. An IDN **zone** was not tested.
+
 ## Zone lifecycle
 
 - Create: `POST /zones` with `name`, `type: full`, `jump_start: false`.

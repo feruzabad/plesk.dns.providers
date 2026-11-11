@@ -27,6 +27,8 @@ Environment: Plesk Obsidian 18.0.82.2, PHP 8.3.36, Cloudflare API v4, Free plan.
 | Import record types | TLSA, DS, delegation NS, and six HTTPS variants imported and bound; first sync changed nothing; HTTPS parameters needed a canonical form |
 | Import as a long task | Started through Plesk's task manager: progress reported, domain bound, first sync changed nothing; a refused record ended the task with an error and no binding |
 | Import of 60 records | 63 seconds in the long task, bound, first sync changed nothing; Plesk's daily SOA serial limit (99) does not block writes |
+| Long TXT, IDN host | A 418-character TXT value and an `xn--` host name were created once and not touched by later synchronizations |
+| Disabled extension | The registered backend keeps running and synchronizing while the extension is disabled |
 | Rebind after a move | Domain moved to a reseller and back; each new hosting provider replaced the orphaned binding with its own |
 | Reseller converted to customer | Connection, credentials, and binding removed four seconds after the conversion (`client_update`); the scheduled task is the safety net |
 | Left-behind binding | Removed by the previous hosting provider; the new one then bound the domain |
@@ -42,7 +44,7 @@ Environment: Plesk Obsidian 18.0.82.2, PHP 8.3.36, Cloudflare API v4, Free plan.
 - Nameserver activation.
 - Import of zones with several hundred records, and the import's start, task-list entry, and status in the domain list in a browser.
 - Drift detection.
-- Extension disabled while its backend remains registered.
+- IDN zones (an IDN host name inside a zone works).
 - Coexistence with another custom DNS backend.
 
 ## Resolved during the latest session

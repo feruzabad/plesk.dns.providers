@@ -44,7 +44,9 @@ The extension will route each zone internally:
 
 ## Open questions
 
-- How does Plesk handle a disabled extension whose backend is still registered?
+- A disabled extension keeps synchronizing: Plesk still runs its registered
+  backend (observed 2026-11-11, see the extension runtime facts). Should
+  disabling pause synchronization?
 - Can the backend be safely restored if another integration was active before
   installation?
 - How should expected provider failures be surfaced without producing noisy

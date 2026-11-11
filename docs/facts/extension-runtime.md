@@ -192,6 +192,17 @@ Not validated in a browser: starting the import from the confirmation page,
 the task in Plesk's task list, and the "import running" / "import failed"
 states in the extension's domain list.
 
+## Disabled extension
+
+Observed on Plesk 18.0.82.2 with `plesk bin extension --disable dns-providers`:
+
+- The custom DNS backend stays registered, and Plesk keeps running it through
+  `extension --exec`. A DNS change made while the extension was disabled was
+  synchronized to the provider and recorded as a normal `backend` run.
+- Disabling therefore hides the extension's pages and hooks but does not pause
+  synchronization. Whether it should is undecided.
+- Enabling the extension again needed no repair.
+
 ## Scheduled retry
 
 `post-install.php` registers `sync-retry.php` with Plesk's scheduler every five
