@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PleskExt\DnsProviders\Application;
 
+use Closure;
 use InvalidArgumentException;
 use PleskExt\DnsProviders\Domain\Actor;
 use PleskExt\DnsProviders\Domain\BindingAuthorization;
@@ -60,13 +61,27 @@ final readonly class ImportZone
         return $this->planFor($domain, $client, $connectionId, $proxyWebRecords);
     }
 
-    public function import(Actor $actor, DomainId $domainId, ConnectionId $connectionId, bool $proxyWebRecords): ZoneImportResult
-    {
+    /**
+     * Writing is slow: the panel takes about a second per record. The
+     * callback is told after every record how many of the planned writes are
+     * done, so a background task can report progress.
+     *
+     * @param (Closure(int $done, int $total): void)|null $onProgress
+     */
+    public function import(
+        Actor $actor,
+        DomainId $domainId,
+        ConnectionId $connectionId,
+        bool $proxyWebRecords,
+        ?Closure $onProgress = null,
+    ): ZoneImportResult {
         [$domain, $client] = $this->authorize($actor, $domainId, $connectionId);
         $plan = $this->planFor($domain, $client, $connectionId, $proxyWebRecords);
         $failures = [];
         $removed = 0;
         $added = 0;
+        $done = 0;
+        $total = count($plan->toRemove) + count($plan->toAdd);
 
         // Remove first: a record to add can conflict with one that has to go,
         // for example a CNAME replacing an A record of the same name.
@@ -74,11 +89,19 @@ final readonly class ImportZone
             if ($this->write($failures, $record, fn () => $this->zoneWriter->remove($domain->name, $record))) {
                 $removed++;
             }
+
+            if ($onProgress !== null) {
+                $onProgress(++$done, $total);
+            }
         }
 
         foreach ($plan->toAdd as $record) {
             if ($this->write($failures, $record, fn () => $this->zoneWriter->add($domain->name, $record))) {
                 $added++;
+            }
+
+            if ($onProgress !== null) {
+                $onProgress(++$done, $total);
             }
         }
 

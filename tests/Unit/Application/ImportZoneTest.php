@@ -164,6 +164,29 @@ final class ImportZoneTest extends TestCase
         self::assertFalse($plan->isInSync());
     }
 
+    public function testReportsProgressAfterEveryWrittenRecord(): void
+    {
+        $panel = new InMemoryPanelZone(RecordFactory::a('old.example.com', '203.0.113.1'));
+        $panel->rejectedNames = ['odd.example.com'];
+        $provider = [
+            RecordFactory::a('www.example.com', '192.0.2.10'),
+            RecordFactory::a('odd.example.com', '192.0.2.11'),
+        ];
+        $progress = [];
+
+        $this->importZone($panel, $provider)->import(
+            $this->admin(),
+            DomainId::fromInt(10),
+            $this->connectionId(),
+            false,
+            static function (int $done, int $total) use (&$progress): void {
+                $progress[] = $done . '/' . $total;
+            },
+        );
+
+        self::assertSame(['1/3', '2/3', '3/3'], $progress, 'A refused record counts as processed.');
+    }
+
     public function testReplacesABindingLeftByThePreviousHostingProvider(): void
     {
         $this->savedBinding = $this->binding(7, managedBy: self::RESELLER);
