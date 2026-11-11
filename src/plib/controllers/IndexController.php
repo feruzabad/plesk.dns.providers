@@ -611,7 +611,9 @@ final class IndexController extends pm_Controller_Action
                 $imports[(int) $domainId] = [
                     'running' => $running,
                     'progress' => max(0, $task->getProgress()),
-                    'message' => $task->statusMessage(),
+                    'message' => $task instanceof Modules_DnsProviders_Task_ImportZone && $task->failureReason() !== ''
+                        ? $task->failureReason()
+                        : $task->statusMessage(),
                 ];
             }
         } catch (Throwable) {

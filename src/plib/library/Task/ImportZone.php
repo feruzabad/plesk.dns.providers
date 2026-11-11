@@ -26,6 +26,7 @@ final class Modules_DnsProviders_Task_ImportZone extends pm_LongTask_Task
     public const PARAM_PROXY = 'proxy_web_records';
 
     private const PARAM_MESSAGE = 'message';
+    private const PARAM_FAILURE = 'failure';
 
     /** @var bool */
     public $trackProgress = true;
@@ -35,9 +36,9 @@ final class Modules_DnsProviders_Task_ImportZone extends pm_LongTask_Task
         try {
             $this->setParam(self::PARAM_MESSAGE, $this->import());
         } catch (Throwable $exception) {
-            // Stored first: Plesk asks for the status message after the task
-            // has failed.
-            $this->setParam(self::PARAM_MESSAGE, $exception->getMessage());
+            // Plesk shows the exception below the status message, so the
+            // reason is kept apart from it for the extension's own pages.
+            $this->setParam(self::PARAM_FAILURE, $exception->getMessage());
             PleskLogger::error(sprintf(
                 'Import of the zone "%s" failed: %s',
                 $this->stringParam(self::PARAM_DOMAIN_NAME),
@@ -66,6 +67,14 @@ final class Modules_DnsProviders_Task_ImportZone extends pm_LongTask_Task
             self::STATUS_DONE => sprintf('The DNS zone of %s was imported.', $domain),
             default => sprintf('Importing the DNS zone of %s from the provider', $domain),
         };
+    }
+
+    /**
+     * Why the import did not bind the domain; empty unless the task failed.
+     */
+    public function failureReason(): string
+    {
+        return $this->stringParam(self::PARAM_FAILURE);
     }
 
     public function getDescription(): string
