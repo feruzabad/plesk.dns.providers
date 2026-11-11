@@ -182,15 +182,24 @@ Observed on Plesk 18.0.82.2:
 - Finished tasks stay in the queue until they are dismissed in the panel or
   removed with `cancel()` / `cancelAllTasks()`.
 
-Validated live through the task manager, not through the browser: an import of
-eight records reported 12, 37, 62, 99 percent, bound the domain in `import`
-mode, and its first synchronization changed nothing. An import with a record
-Plesk cannot store ended with status `error`, the explanatory message, and no
-binding. `pre-uninstall.php` cancels the extension's tasks.
+- Plesk shows a failed task with its status message as the title and the
+  exception message below it. The task therefore keeps the reason in a separate
+  parameter and returns a short status message.
+- A task started without a domain context is shown to the account that started
+  it, also to a reseller impersonated from the administrator session.
 
-Not validated in a browser: starting the import from the confirmation page,
-the task in Plesk's task list, and the "import running" / "import failed"
-states in the extension's domain list.
+Validated live through the task manager: an import of eight records reported
+12, 37, 62, 99 percent, bound the domain in `import` mode, and its first
+synchronization changed nothing. An import with a record Plesk cannot store
+ended with status `error`, the explanatory message, and no binding.
+`pre-uninstall.php` cancels the extension's tasks.
+
+Validated in the browser as administrator: confirming the preview shows "The
+import was started", the domain list shows "import running", Plesk's task
+toast shows the progress and then the result, and the domain is bound. With a
+critical CAA record the toast shows the error and the domain list shows
+"import failed" with the reason. As a reseller the same flow showed the toast
+and the status, with the reseller's own connection only.
 
 ## Disabled extension
 

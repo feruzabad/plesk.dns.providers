@@ -25,24 +25,23 @@ Environment: Plesk Obsidian 18.0.82.2, PHP 8.3.36, Cloudflare API v4, Free plan.
 | Account removal | Removing a reseller removed its connection and credentials within a second (event listener); the scheduled task is the safety net |
 | Zone import | Existing Cloudflare zone copied into Plesk with TTLs, bound in `import` mode; first sync created and deleted nothing; an unstorable record blocks the bind |
 | Import record types | TLSA, DS, delegation NS, and six HTTPS variants imported and bound; first sync changed nothing; HTTPS parameters needed a canonical form |
-| Import as a long task | Started through Plesk's task manager: progress reported, domain bound, first sync changed nothing; a refused record ended the task with an error and no binding |
+| Import as a long task | Progress reported, domain bound, first sync changed nothing; a refused record ended the task with an error and no binding. Browser-validated as administrator and as reseller |
 | Import of 60 records | 63 seconds in the long task, bound, first sync changed nothing; Plesk's daily SOA serial limit (99) does not block writes |
 | Long TXT, IDN host | A 418-character TXT value and an `xn--` host name were created once and not touched by later synchronizations |
 | Disabled extension | The registered backend keeps running and synchronizing while the extension is disabled |
 | Rebind after a move | Domain moved to a reseller and back; each new hosting provider replaced the orphaned binding with its own |
 | Reseller converted to customer | Connection, credentials, and binding removed four seconds after the conversion (`client_update`); the scheduled task is the safety net |
-| Left-behind binding | Removed by the previous hosting provider; the new one then bound the domain |
+| Left-behind binding | Removed by the previous hosting provider with the "Unbind" button; the new one then bound the domain |
 | Connection removal | Refused while a domain is bound; otherwise removes the connection and its credentials |
 | Zone deletion on unbind | Optional checkbox; deleted the bound zone in a second account, live zone untouched |
 | Quality | 123 tests, PHPStan max, PHP-CS-Fixer, deptrac all green on PHP 8.3 |
 
 ## Not yet validated
 
-- The "Unbind" button for a left-behind binding in a browser (the use case behind it was run live).
 - Add Subscription form submit, reseller Add Domain submit, and the customer's Add Domain form, in a real browser session.
 - A creation-time choice that binds successfully through the form (needs a registered domain that is not yet in the Cloudflare account).
 - Nameserver activation.
-- Import of zones with several hundred records, and the import's start, task-list entry, and status in the domain list in a browser.
+- Import of zones with several hundred records.
 - Drift detection.
 - IDN zones (an IDN host name inside a zone works).
 - Coexistence with another custom DNS backend.

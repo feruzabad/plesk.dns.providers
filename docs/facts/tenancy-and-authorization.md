@@ -141,8 +141,9 @@ Observed on Plesk 18.0.82.2:
 - Validated live at the use-case level: after the domain moved to the reseller,
   the administrator removed its own left-behind binding
   (`UnbindDomain` as the previous hosting provider), and the reseller then
-  bound the domain. The "Unbind" button on that page was not clicked in a
-  browser.
+  bound the domain. In the browser, the administrator's page for the moved
+  domain showed "No longer hosted by this account"; "Unbind" removed the
+  binding and kept the provider zone.
 
 Validated live on Plesk 18.0.82.2 by moving `2951453.xyz` to a temporary
 reseller and back with `plesk bin subscription --change-owner`:
