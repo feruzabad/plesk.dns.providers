@@ -67,7 +67,8 @@ composer build
 ```
 
 This produces `build/dns-providers.zip` with production-only Composer
-dependencies and the relocatable extension loader.
+dependencies, moved into a private namespace with PHP-Scoper, and the
+relocatable extension loader.
 
 ## Layout
 

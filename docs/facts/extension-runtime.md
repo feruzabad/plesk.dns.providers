@@ -48,11 +48,38 @@ The extension therefore ships a small PSR-4 loader in
 
 ## Release build
 
-`scripts/build.sh` creates `build/dns-providers.zip` with production-only
-Composer dependencies. It generates a build-only `composer.json` without the
-extension's PSR-4 mapping; the extension loader in `plib/library/autoload.php`
-is responsible for application classes. The resulting package is about 510 KB
-instead of the development vendor tree.
+`scripts/build.sh` creates `build/dns-providers.zip` (about 540 KB):
+
+1. Copies `src/` and installs production-only Composer dependencies with a
+   build-only `composer.json`. It has no PSR-4 entry for the extension (the
+   loader in `plib/library/autoload.php` is responsible for application
+   classes) and replaces `symfony/polyfill-php80`, which PHP 8.3 does not need.
+2. Runs PHP-Scoper (`scoper.inc.php`) over the vendor tree and
+   `library/DnsProviders`. Guzzle, the PSR packages, and `beberlei/assert` move
+   to the `DnsProvidersVendor\` namespace, and the extension's `use` statements
+   follow. Classes of Plesk (`pm_*`, `Zend_*`) and the extension's own classes
+   keep their names. PHP-Scoper is installed into `build/tools` as its own
+   Composer project at a pinned version.
+3. Regenerates the Composer autoloader from the prefixed package metadata,
+   without an optimized class map (see Uninstall).
+4. Gives Composer's `files` autoload entries their own keys
+   (`scripts/isolate-autoload-files.php`). Composer loads each such file once
+   per process by a hash of package and path; Plesk ships some of the same
+   packages, so the extension's copy would be skipped where Plesk's was loaded
+   first.
+
+Why: Plesk loads the extension's autoloader inside its own processes (hooks,
+event listener, long tasks), and Plesk has its own `guzzlehttp` and `psr`
+packages in `/opt/psa/admin/plib/vendor`. Unprefixed, whichever copy is loaded
+first serves both.
+
+Validated live with the scoped package: backend synchronization, the retry
+task, token verification, zone lookup, and the mapping of a Cloudflare error to
+the extension's exception. In that process `DnsProvidersVendor\GuzzleHttp\Client`
+was loaded and `GuzzleHttp\Client` was not.
+
+Tests and static analysis run against the unprefixed source; only the release
+package is scoped.
 
 ## UI routing
 
