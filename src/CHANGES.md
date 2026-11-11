@@ -25,3 +25,5 @@
   enabled again.
 * Remove the extension's tables, including stored credentials, on uninstall.
 * Fix PHP warnings during uninstall caused by the optimized class map.
+* Ship the vendored libraries in a private namespace so they cannot collide
+  with Plesk's own copies.

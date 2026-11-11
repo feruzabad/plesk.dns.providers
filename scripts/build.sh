@@ -5,6 +5,8 @@ ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 BUILD_DIR="$ROOT_DIR/build"
 PACKAGE_DIR="$BUILD_DIR/package"
 ARCHIVE="$BUILD_DIR/dns-providers.zip"
+TOOLS_DIR="$BUILD_DIR/tools"
+SCOPER_VERSION="0.18.17"
 
 rm -rf "$PACKAGE_DIR" "$ARCHIVE"
 mkdir -p "$PACKAGE_DIR/src"
@@ -20,6 +22,8 @@ $package = [
     "type" => $root["type"],
     "license" => $root["license"],
     "require" => $root["require"],
+    // PHP 8.3 is the minimum, so the polyfill has nothing to add.
+    "replace" => ["symfony/polyfill-php80" => "*"],
     "config" => [
         "vendor-dir" => "src/plib/vendor",
         "platform" => $root["config"]["platform"],
@@ -31,6 +35,15 @@ $package = [
 file_put_contents($argv[2], json_encode($package, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
 ' "$ROOT_DIR/composer.json" "$PACKAGE_DIR/composer.json"
 
+# PHP-Scoper lives in its own Composer project so that its dependencies never
+# meet the extension's.
+if [ ! -x "$TOOLS_DIR/vendor/bin/php-scoper" ] \
+    || ! grep -q "\"version\": \"$SCOPER_VERSION\"" "$TOOLS_DIR/vendor/composer/installed.json" 2>/dev/null; then
+    rm -rf "$TOOLS_DIR"
+    mkdir -p "$TOOLS_DIR"
+    composer require --working-dir="$TOOLS_DIR" --no-interaction --prefer-dist "humbug/php-scoper:$SCOPER_VERSION"
+fi
+
 (
     cd "$PACKAGE_DIR"
     # No optimized class map: Plesk's own processes load this autoloader through
@@ -38,6 +51,19 @@ file_put_contents($argv[2], json_encode($package, JSON_PRETTY_PRINT | JSON_UNESC
     # no longer exist while the extension is being removed; the PSR-4 lookup
     # checks that a file exists first.
     composer update --no-dev --no-interaction --prefer-dist
+
+    # Prefix the vendored namespaces, here and where the extension uses them.
+    php "$TOOLS_DIR/vendor/bin/php-scoper" add-prefix \
+        --config="$ROOT_DIR/scoper.inc.php" --working-dir="$PACKAGE_DIR" \
+        --output-dir="$PACKAGE_DIR/scoped" --force --no-interaction --quiet
+    # PHP-Scoper writes relative to the common parent of the scoped directories.
+    cp -R scoped/. src/plib/
+    rm -rf scoped src/plib/vendor/scoper-autoload.php
+
+    # The autoloader is generated again from the prefixed package metadata.
+    composer dump-autoload --no-dev --no-interaction
+    php "$ROOT_DIR/scripts/isolate-autoload-files.php" src/plib/vendor/composer
+    rm -f composer.json composer.lock
 )
 
 (
