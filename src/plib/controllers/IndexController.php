@@ -41,6 +41,7 @@ final class IndexController extends pm_Controller_Action
         $bindings = PleskServices::bindings()->listByManagedBy($actor->clientId);
         $domains = PleskServices::domains()->listHostedBy($actor->clientId);
         $failures = $this->creationFailures($actor);
+        $imports = $this->importTasks($actor);
         $domainRows = [];
 
         foreach ($domains as $domain) {
@@ -48,6 +49,7 @@ final class IndexController extends pm_Controller_Action
             $domainRows[] = [
                 'domain' => $domain,
                 'binding' => $binding,
+                'import' => $binding === null ? ($imports[$domain->id->value] ?? null) : null,
                 'creationFailure' => $binding === null ? ($failures[$domain->name->value] ?? null) : null,
                 'connection' => $binding === null ? null : $connections->find($binding->connectionId),
             ];
@@ -277,7 +279,9 @@ final class IndexController extends pm_Controller_Action
             }
 
             try {
-                $result = PleskServices::importZone()->import($actor, $domainId, $connectionId, $proxy);
+                // Fails here, not in the background, when the import cannot start.
+                PleskServices::importZone()->plan($actor, $domainId, $connectionId, $proxy);
+                $this->startImport($actor, $domainId, $domainOptions[(string) $domainId->value] ?? '', $connectionId, $proxy);
             } catch (Throwable $exception) {
                 pm_View_Status::addError($exception->getMessage());
                 $this->json(['redirect' => $previewUrl]);
@@ -285,29 +289,11 @@ final class IndexController extends pm_Controller_Action
                 return;
             }
 
-            if ($result->binding === null) {
-                pm_View_Status::addError(sprintf(
-                    'The zone was not bound: Plesk could not reproduce %d record(s) of the provider zone. '
-                    . 'Nothing was changed at the provider. The remaining differences are listed below.%s',
-                    count($result->remaining->toAdd) + count($result->remaining->toRemove),
-                    $result->failures === [] ? '' : ' First error: ' . $result->failures[0]->reason,
-                ));
-                $this->json(['redirect' => $previewUrl]);
-
-                return;
-            }
-
-            if ($result->binding->status === BindingStatus::Error) {
-                pm_View_Status::addError($result->binding->lastError ?? 'The zone was imported, but the first synchronization failed.');
-            } else {
-                pm_View_Status::addInfo(sprintf(
-                    'The zone was imported (%d record(s) added to Plesk, %d removed) and the domain is bound.',
-                    $result->added,
-                    $result->removed,
-                ));
-            }
-
-            $this->json(['redirect' => pm_Context::getBaseUrl() . 'index.php/index/domain?id=' . $domainId->value]);
+            pm_View_Status::addInfo(
+                'The import was started. Its progress and result are shown in the task list of the panel; '
+                . 'the domain is bound when the import has finished.',
+            );
+            $this->json(['redirect' => pm_Context::getBaseUrl()]);
 
             return;
         }
@@ -557,6 +543,102 @@ final class IndexController extends pm_Controller_Action
         $this->view->assign('connection', $connection);
         $this->view->assign('blocking', $blocking);
         $this->view->assign('form', $form);
+    }
+
+    /**
+     * The import writes about one record per second, so it runs as a Plesk
+     * long task. One import per domain at a time.
+     */
+    private function startImport(
+        Actor $actor,
+        DomainId $domainId,
+        string $domainName,
+        ConnectionId $connectionId,
+        bool $proxy,
+    ): void {
+        $manager = new pm_LongTask_Manager();
+        $task = new Modules_DnsProviders_Task_ImportZone();
+
+        foreach ($manager->getTasks([$task->getId()]) as $existing) {
+            if ($this->taskParam($existing, Modules_DnsProviders_Task_ImportZone::PARAM_DOMAIN_ID) !== (string) $domainId->value) {
+                continue;
+            }
+
+            if ($this->isUnfinished($existing)) {
+                throw new pm_Exception('An import of this domain is already running.');
+            }
+
+            // The result of an earlier import of this domain is replaced.
+            $manager->cancel($existing);
+        }
+
+        $task->setParams([
+            Modules_DnsProviders_Task_ImportZone::PARAM_CLIENT_ID => $actor->clientId->value,
+            Modules_DnsProviders_Task_ImportZone::PARAM_DOMAIN_ID => $domainId->value,
+            Modules_DnsProviders_Task_ImportZone::PARAM_DOMAIN_NAME => $domainName,
+            Modules_DnsProviders_Task_ImportZone::PARAM_CONNECTION_ID => $connectionId->value,
+            Modules_DnsProviders_Task_ImportZone::PARAM_PROXY => $proxy,
+        ]);
+        $manager->start($task);
+    }
+
+    /**
+     * The latest import this account started per domain: still running, or
+     * finished without binding the domain.
+     *
+     * @return array<int, array{running: bool, progress: int, message: string}>
+     */
+    private function importTasks(Actor $actor): array
+    {
+        $imports = [];
+
+        try {
+            $tasks = (new pm_LongTask_Manager())->getTasks([(new Modules_DnsProviders_Task_ImportZone())->getId()]);
+
+            foreach ($tasks as $task) {
+                $domainId = $this->taskParam($task, Modules_DnsProviders_Task_ImportZone::PARAM_DOMAIN_ID);
+                $startedBy = $this->taskParam($task, Modules_DnsProviders_Task_ImportZone::PARAM_CLIENT_ID);
+                $running = $this->isUnfinished($task);
+
+                if ($startedBy !== (string) $actor->clientId->value || preg_match('/^\d+$/', $domainId) !== 1) {
+                    continue;
+                }
+
+                if (!$running && $task->getStatus() !== pm_LongTask_Task::STATUS_ERROR) {
+                    continue;
+                }
+
+                $imports[(int) $domainId] = [
+                    'running' => $running,
+                    'progress' => max(0, $task->getProgress()),
+                    'message' => $task->statusMessage(),
+                ];
+            }
+        } catch (Throwable) {
+            // The list of domains must not depend on Plesk's task queue.
+            return [];
+        }
+
+        return $imports;
+    }
+
+    private function isUnfinished(pm_LongTask_Task $task): bool
+    {
+        return in_array(
+            $task->getStatus(),
+            [pm_LongTask_Task::STATUS_NOT_STARTED, pm_LongTask_Task::STATUS_RUNNING],
+            true,
+        );
+    }
+
+    /**
+     * Plesk may hand stored parameters back as strings.
+     */
+    private function taskParam(pm_LongTask_Task $task, string $name): string
+    {
+        $value = $task->getParam($name);
+
+        return is_scalar($value) ? (string) $value : '';
     }
 
     private function actor(): Actor

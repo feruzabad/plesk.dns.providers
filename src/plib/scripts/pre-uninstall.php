@@ -25,6 +25,13 @@ try {
     // Continue with DNS backend cleanup.
 }
 
+try {
+    // A running import must not outlive the extension's code.
+    (new pm_LongTask_Manager())->cancelAllTasks();
+} catch (Throwable) {
+    // Continue with DNS backend cleanup.
+}
+
 $registration = DnsBackendRegistration::fromPlesk();
 
 if ($registration->isOwnedBy(Extension::ID)) {

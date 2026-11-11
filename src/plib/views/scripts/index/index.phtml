@@ -61,6 +61,7 @@
             $binding = $row['binding'];
             $connection = $row['connection'];
             $creationFailure = $row['creationFailure'];
+            $import = $row['import'];
             ?>
             <tr>
                 <td>
@@ -73,6 +74,12 @@
                 <?php if ($binding !== null): ?>
                     <td><?= $this->escape($binding->status->value) ?></td>
                     <td><?= $this->escape($binding->lastError ?? '') ?></td>
+                <?php elseif ($import !== null && $import['running']): ?>
+                    <td>import running (<?= (int) $import['progress'] ?>&nbsp;%)</td>
+                    <td></td>
+                <?php elseif ($import !== null): ?>
+                    <td>import failed</td>
+                    <td><?= $this->escape($import['message']) ?></td>
                 <?php elseif ($creationFailure !== null): ?>
                     <td>setup failed</td>
                     <td><?= $this->escape($creationFailure->error ?? '') ?></td>

@@ -80,5 +80,10 @@ $list = function (array $records) use ($describe): void {
         The domain is bound only if Plesk accepts every record. If Plesk rejects one,
         the domain stays unbound and the provider zone is not changed.
     </p>
+    <p>
+        The import runs in the background and takes about a second per record. Its
+        progress and result are shown in the task list of the panel and in the list of
+        domains.
+    </p>
     <?= $this->form ?>
 <?php endif; ?>

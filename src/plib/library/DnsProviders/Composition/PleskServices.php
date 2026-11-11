@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PleskExt\DnsProviders\Composition;
 
 use pm_Bootstrap;
+use pm_Client;
 use pm_Session;
 use PleskExt\DnsProviders\Application\AddConnection;
 use PleskExt\DnsProviders\Application\BindDomain;
@@ -85,7 +86,15 @@ final class PleskServices
 
     public static function actor(): Actor
     {
-        $client = pm_Session::getClient();
+        return self::actorOf(pm_Session::getClient());
+    }
+
+    /**
+     * For code that runs outside the account's web session, such as a
+     * background task started by that account.
+     */
+    public static function actorOf(pm_Client $client): Actor
+    {
         $type = match (true) {
             $client->isAdmin() => ClientType::Admin,
             $client->isReseller() => ClientType::Reseller,
