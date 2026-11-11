@@ -42,7 +42,8 @@ at activation.
 
 - A zone containing a record Plesk cannot store cannot be imported until that
   record is changed at the provider. This is deliberate: binding anyway would
-  delete the record on the first synchronization.
+  delete the record on the first synchronization. An "import anyway" option was
+  considered and rejected on 2026-11-11.
 - A failed import can leave the Plesk zone partly rewritten. Running the import
   again continues from the current state.
 - Records are written one command at a time, about one second each. The import

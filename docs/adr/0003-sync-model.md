@@ -35,6 +35,11 @@ change or reject records.
   moved outside the connection owner's subtree, the binding becomes `orphaned`
   and syncing stops.
 - A per-zone lock serializes the backend, UI-triggered sync, and scheduled sync.
+- A disabled extension does not synchronize. DNS changes made meanwhile leave
+  the binding `pending`; the scheduled retry synchronizes it after the
+  extension is enabled again. (Decided 2026-11-11.)
+- Uninstalling the extension removes its connections, credentials, bindings,
+  and history. Provider zones are kept. (Decided 2026-11-11.)
 - Bidirectional sync is out of scope for v1. Import at activation is a one-time
   operation.
 

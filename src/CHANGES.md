@@ -21,3 +21,7 @@
   customer, not only on the next scheduled run.
 * Run the zone import as a background task with progress, so large zones no
   longer time out. The domain list shows a running or failed import.
+* Do not synchronize while the extension is disabled; catch up after it is
+  enabled again.
+* Remove the extension's tables, including stored credentials, on uninstall.
+* Fix PHP warnings during uninstall caused by the optimized class map.

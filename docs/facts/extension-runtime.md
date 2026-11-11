@@ -87,15 +87,17 @@ Plesk 18.0.82.2 with the Add Domain drawer:
   Domain drawer does not open.
 
 - The Add Subscription drawer renders the same section (form
-  `adminpanel-form-final-createsubscription`); its submit was not exercised.
+  `adminpanel-form-final-createsubscription`).
 
 - Plesk calls the sub-form's `isValid($data)` in the same long task, just before
   `process()`, with the data of the **whole** form. On Add Domain the new domain
   name is at `domainName.name` (as typed, not lowercased). This is the only
   place the sub-form can learn the name; `$_POST` is empty in the task.
 - The Add Subscription form names the field
-  `subscription[domainInfo][domainName]`. The matching data path is assumed, not
-  observed, because that form was not submitted.
+  `subscription[domainInfo][domainName]`; the choice submitted there was stored
+  with the right zone name, so the matching data path is confirmed.
+- Both forms prefill the system user's name and a generated password, so a
+  submit needs only the domain name.
 
 The choice is stored with the zone name and applied once by the backend (see
 ADR 0005). Validated live: choosing a connection for a name Cloudflare rejects
@@ -114,14 +116,21 @@ Tenancy, validated with a temporary reseller and customer through Plesk's
 - A customer opening the extension URL is redirected with "Permission denied".
 - A subscription created for the reseller's customer stayed on Plesk DNS.
 
-Not validated in a browser:
+Validated in a browser on 2026-11-11, after deleting the demo domain in Plesk
+so that its name was free for a zone in the second Cloudflare account:
 
-- Submitting the Add Subscription form, and submitting Add Domain as a reseller.
-  Both need a new system user on this server.
-- The customer's Add Domain form. The trial license allows three domains, so the
-  drawer could not be opened for a customer that already owns a subscription.
-  The hook uses the same actor check that denied the customer the extension
-  page.
+- Add Subscription as administrator with a connection chosen: the domain was
+  created, the provider zone was created, and the domain was bound (`pending`,
+  because that zone is not delegated). The stored choice was consumed. This is
+  the first creation-time choice seen to bind successfully.
+- Add Domain as a reseller (creating a new subscription) with the reseller's
+  own connection: only "Plesk DNS" and that connection were offered, and the
+  domain was bound with the reseller as the managing account.
+- The Add Domain form of that reseller's customer has no "DNS provider"
+  section and no field of the extension.
+- A new Cloudflare zone for a name that already resolves is filled by
+  Cloudflare with scanned records. The first synchronization deleted the five
+  that Plesk did not have and created the one that was missing.
 
 ## Script execution
 
@@ -205,12 +214,36 @@ and the status, with the reseller's own connection only.
 
 Observed on Plesk 18.0.82.2 with `plesk bin extension --disable dns-providers`:
 
-- The custom DNS backend stays registered, and Plesk keeps running it through
-  `extension --exec`. A DNS change made while the extension was disabled was
-  synchronized to the provider and recorded as a normal `backend` run.
-- Disabling therefore hides the extension's pages and hooks but does not pause
-  synchronization. Whether it should is undecided.
-- Enabling the extension again needed no repair.
+- The custom DNS backend stays registered, and Plesk keeps running it and the
+  scheduled task through `extension --exec`. Before the extension checked its
+  own state, a DNS change made while it was disabled was synchronized.
+- A disabled extension must not synchronize (decided 2026-11-11). The backend
+  and the retry task ask `pm_Extension::getById()->isActive()`. While disabled,
+  the backend sends nothing to the provider and sets the binding to `pending`
+  with a note; domain deletions are still recorded.
+- Validated live: a change made while disabled did not reach Cloudflare and
+  created no sync run, also not when the retry task ran. After enabling, the
+  next retry run created the record and the binding was `active` again.
+
+## Uninstall
+
+Validated live with `plesk bin extension --uninstall dns-providers`:
+
+- `pre-uninstall.php` removes the scheduled task, cancels long tasks, disables
+  the DNS backend if it points at this extension, and drops the five
+  `dns_providers_*` tables, including the encrypted credentials (decided
+  2026-11-11; the tables used to stay). Provider zones are not touched.
+- Plesk removes the extension's `ModuleSettings` rows itself.
+- Plesk DNS changes worked right after the uninstall.
+- Upgrading with `extension -g` or installing over an existing version does not
+  run `pre-uninstall.php`; data is kept.
+- A fresh install creates the tables and the scheduled task. It does **not**
+  enable the custom DNS backend; that is the `server_dns` command below.
+- The production autoloader must not use an optimized class map. Plesk's
+  uninstall process has the extension's autoloader loaded through its hooks,
+  and with a class map it printed dozens of `include(): Failed to open stream`
+  warnings for vendored PSR files that were already deleted. Without the class
+  map the PSR-4 lookup checks for the file first, and the uninstall is silent.
 
 ## Scheduled retry
 
