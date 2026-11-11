@@ -61,5 +61,18 @@ On `2951453.xyz`, after unbinding and changing both sides by hand:
 - With a critical CAA record at the provider the import was refused, the domain
   stayed unbound, and the provider zone was unchanged.
 
-Not exercised live: TLSA, HTTPS, DS, and NS delegation records through the
-import, and zones with more than a few dozen records.
+A second run added a TLSA record, a delegation (NS with TTL 3600 and a DS at
+the same name), and six HTTPS records (apex target `.`, `alpn`, `port`, both
+hints, `no-default-alpn`, no parameters, TTL 600) to the provider zone:
+
+- All nine were written and read back identically, the domain was bound, and
+  the first synchronization reported 0 created, 0 updated, 0 deleted.
+- The first attempt was refused for the HTTPS record: Cloudflare returned
+  `alpn="h2,h3"` and Plesk stored `alpn=h2,h3`. The parameters are now compared
+  in a canonical form (see the record matrix).
+- Later DNS changes did not touch the HTTPS records, and `--del` removed every
+  one of the nine through the same argument forms.
+- Writing nine records took about 12 seconds; each command also triggers the
+  DNS backend.
+
+Not exercised live: zones with more than a few dozen records.

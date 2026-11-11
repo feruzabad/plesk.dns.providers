@@ -62,6 +62,16 @@ Plesk record types are taken from the Plesk 18.0.82 `dns_recs` schema.
 | Plesk `TLSA` fields | `data.usage`, `data.selector`, `data.matching_type`, `data.certificate` |
 | Plesk `HTTPS` fields | `data.priority`, `data.target`, `data.value` |
 
+HTTPS service parameters are written differently on the two sides. Cloudflare
+returns every value quoted and keeps the given order (`port="8443" alpn="h3"`,
+`no-default-alpn=""`); Plesk stores them unquoted in its own order
+(`alpn=h3 port=8443`, `no-default-alpn`). Cloudflare accepts the unquoted form.
+`HttpsRecord` therefore keeps the parameters in one canonical form: ordered by
+SvcParamKey number, unquoted, a key without a value written bare. Without this
+an HTTPS record with parameters was deleted and created again on every
+synchronization and could not be imported. Cloudflare rejects a malformed `ech`
+value with error `9012`.
+
 ## Zone lifecycle
 
 - Create: `POST /zones` with `name`, `type: full`, `jump_start: false`.

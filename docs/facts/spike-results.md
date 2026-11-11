@@ -24,6 +24,7 @@ Environment: Plesk Obsidian 18.0.82.2, PHP 8.3.36, Cloudflare API v4, Free plan.
 | Creation-time choice | Intent tied to the zone name; a failed bind is recorded, shown as "setup failed", not retried, and cleared on domain deletion |
 | Account removal | Removing a reseller removed its connection and credentials within a second (event listener); the scheduled task is the safety net |
 | Zone import | Existing Cloudflare zone copied into Plesk with TTLs, bound in `import` mode; first sync created and deleted nothing; an unstorable record blocks the bind |
+| Import record types | TLSA, DS, delegation NS, and six HTTPS variants imported and bound; first sync changed nothing; HTTPS parameters needed a canonical form |
 | Rebind after a move | Domain moved to a reseller and back; each new hosting provider replaced the orphaned binding with its own |
 | Connection removal | Refused while a domain is bound; otherwise removes the connection and its credentials |
 | Zone deletion on unbind | Optional checkbox; deleted the bound zone in a second account, live zone untouched |
@@ -36,7 +37,7 @@ Environment: Plesk Obsidian 18.0.82.2, PHP 8.3.36, Cloudflare API v4, Free plan.
 - Removing a left-behind binding as the previous hosting provider (page rendered, button not clicked).
 - A creation-time choice that binds successfully through the form (needs a registered domain that is not yet in the Cloudflare account).
 - Nameserver activation.
-- Import of TLSA, HTTPS, DS, and delegation NS records, and of large zones.
+- Import of large zones.
 - Drift detection.
 - Extension disabled while its backend remains registered.
 - Coexistence with another custom DNS backend.
