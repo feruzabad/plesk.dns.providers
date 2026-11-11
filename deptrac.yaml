@@ -1,0 +1,48 @@
+deptrac:
+  paths:
+    - ./src/plib/library
+  layers:
+    - name: Domain
+      collectors:
+        - type: classNameRegex
+          value: '#^PleskExt\\DnsProviders\\Domain\\.*#'
+    - name: Port
+      collectors:
+        - type: classNameRegex
+          value: '#^PleskExt\\DnsProviders\\Port\\.*#'
+    - name: Application
+      collectors:
+        - type: classNameRegex
+          value: '#^PleskExt\\DnsProviders\\Application\\.*#'
+    - name: Provider
+      collectors:
+        - type: classNameRegex
+          value: '#^PleskExt\\DnsProviders\\Provider\\.*#'
+    - name: Infrastructure
+      collectors:
+        - type: classNameRegex
+          value: '#^PleskExt\\DnsProviders\\Infrastructure\\.*#'
+    - name: Composition
+      collectors:
+        - type: classNameRegex
+          value: '#^PleskExt\\DnsProviders\\Composition\\.*#'
+  ruleset:
+    Domain: ~
+    Port:
+      - Domain
+    Application:
+      - Domain
+      - Port
+    Provider:
+      - Domain
+      - Port
+    Infrastructure:
+      - Domain
+      - Port
+      - Application
+    Composition:
+      - Domain
+      - Port
+      - Application
+      - Provider
+      - Infrastructure

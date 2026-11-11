@@ -1,0 +1,20 @@
+includes:
+    - src/plib/vendor/phpstan/phpstan-strict-rules/rules.neon
+    - src/plib/vendor/phpstan/phpstan-deprecation-rules/rules.neon
+    - src/plib/vendor/phpstan/phpstan-phpunit/extension.neon
+
+parameters:
+    level: max
+    phpVersion: 80300
+    treatPhpDocTypesAsCertain: true
+    reportUnmatchedIgnoredErrors: true
+    paths:
+        - src/plib/library
+        - src/plib/controllers
+        - src/plib/hooks
+        - src/plib/scripts
+        - tests
+    scanFiles:
+        - tests/stubs/plesk-event-listener.php
+    excludePaths:
+        - src/plib/vendor
