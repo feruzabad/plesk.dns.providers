@@ -163,6 +163,35 @@ Several `pm_Form_Simple` forms on one page share the submit button id
 `btn-send`, and Plesk binds the button script by id. `domain.phtml` rewrites the
 id per form; without that all buttons are rendered into the first form.
 
+## Long task (zone import)
+
+Observed on Plesk 18.0.82.2:
+
+- A task is a class `Modules_DnsProviders_Task_<Name>` in
+  `plib/library/Task/<Name>.php` extending `pm_LongTask_Task`, listed by
+  `hooks/LongTasks.php`. Its default ID is `task_<name>` in lower case
+  (`task_importzone`).
+- `pm_LongTask_Manager::start()` works from a root CLI script and returns
+  immediately; Plesk's `task-async-executor.php` runs the task within a second.
+- Parameters set before the start are available in `run()`. A parameter set in
+  `run()` is visible to later `statusMessage()` calls, also after the task
+  threw.
+- `pm_ApiCli::call('dns', ...)` works inside the task.
+- An exception from `run()` sets the status `error` and is written to
+  `panel.log` with a stack trace.
+- Finished tasks stay in the queue until they are dismissed in the panel or
+  removed with `cancel()` / `cancelAllTasks()`.
+
+Validated live through the task manager, not through the browser: an import of
+eight records reported 12, 37, 62, 99 percent, bound the domain in `import`
+mode, and its first synchronization changed nothing. An import with a record
+Plesk cannot store ended with status `error`, the explanatory message, and no
+binding. `pre-uninstall.php` cancels the extension's tasks.
+
+Not validated in a browser: starting the import from the confirmation page,
+the task in Plesk's task list, and the "import running" / "import failed"
+states in the extension's domain list.
+
 ## Scheduled retry
 
 `post-install.php` registers `sync-retry.php` with Plesk's scheduler every five

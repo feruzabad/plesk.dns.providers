@@ -75,4 +75,7 @@ hints, `no-default-alpn`, no parameters, TTL 600) to the provider zone:
 - Writing nine records took about 12 seconds; each command also triggers the
   DNS backend.
 
+The import runs as a Plesk long task because of this write speed (see
+[Extension runtime](extension-runtime.md)).
+
 Not exercised live: zones with more than a few dozen records.

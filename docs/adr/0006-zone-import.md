@@ -45,5 +45,11 @@ at activation.
   delete the record on the first synchronization.
 - A failed import can leave the Plesk zone partly rewritten. Running the import
   again continues from the current state.
-- Records are written one command at a time inside the web request. Large zones
-  will need a background task.
+- Records are written one command at a time, about one second each. The import
+  therefore runs as a Plesk long task, started after the preview is confirmed.
+  The account that started it is resolved and authorized again when the task
+  runs. One import per domain runs at a time. (Decided 2026-11-11; the import
+  used to run inside the web request.)
+- The result is reported by the task and in the extension's domain list. A
+  failed import shows its first error there until the domain is bound or
+  imported again.
