@@ -15,6 +15,7 @@ use PleskExt\DnsProviders\Domain\ApplyResult;
 use PleskExt\DnsProviders\Domain\BindingAuthorization;
 use PleskExt\DnsProviders\Domain\BindingId;
 use PleskExt\DnsProviders\Domain\BindingMode;
+use PleskExt\DnsProviders\Domain\BindingStatus;
 use PleskExt\DnsProviders\Domain\ClientHierarchy;
 use PleskExt\DnsProviders\Domain\ClientId;
 use PleskExt\DnsProviders\Domain\ClientNode;
@@ -57,6 +58,9 @@ final class ImportZoneTest extends TestCase
     private ZoneName $zone;
     private ?DomainBinding $savedBinding = null;
     private int $providerApplies = 0;
+
+    /** @var list<int> */
+    private array $deletedBindings = [];
 
     protected function setUp(): void
     {
@@ -160,6 +164,55 @@ final class ImportZoneTest extends TestCase
         self::assertFalse($plan->isInSync());
     }
 
+    public function testReplacesABindingLeftByThePreviousHostingProvider(): void
+    {
+        $this->savedBinding = $this->binding(7, managedBy: self::RESELLER);
+        $panel = new InMemoryPanelZone();
+        $import = $this->importZone($panel, [RecordFactory::a('www.example.com', '192.0.2.10')]);
+
+        $result = $import->import($this->admin(), DomainId::fromInt(10), $this->connectionId(), false);
+
+        self::assertTrue($result->isBound());
+        self::assertSame([7], $this->deletedBindings);
+        $binding = $this->currentBinding();
+        self::assertNotNull($binding);
+        self::assertSame(self::ADMIN, $binding->managedByClientId->value);
+        self::assertSame(BindingMode::Import, $binding->mode);
+        self::assertSame(1, $this->providerApplies);
+    }
+
+    public function testALeftBehindBindingSurvivesAnImportThatCannotBind(): void
+    {
+        $this->savedBinding = $this->binding(7, managedBy: self::RESELLER);
+        $panel = new InMemoryPanelZone();
+        $panel->rejectedNames = ['odd.example.com'];
+        $import = $this->importZone($panel, [RecordFactory::a('odd.example.com', '192.0.2.11')]);
+
+        $result = $import->import($this->admin(), DomainId::fromInt(10), $this->connectionId(), false);
+
+        self::assertFalse($result->isBound());
+        self::assertSame([], $this->deletedBindings);
+        self::assertSame(7, $this->currentBinding()?->id?->value);
+        self::assertSame(0, $this->providerApplies);
+    }
+
+    public function testADomainBoundByItsCurrentHostingProviderCannotBeImported(): void
+    {
+        $this->savedBinding = $this->binding(8, managedBy: self::ADMIN);
+        $panel = new InMemoryPanelZone();
+        $import = $this->importZone($panel, [RecordFactory::a('www.example.com', '192.0.2.10')]);
+
+        try {
+            $import->import($this->admin(), DomainId::fromInt(10), $this->connectionId(), false);
+            self::fail('A bound domain must not be imported.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('The domain already has a provider binding.', $exception->getMessage());
+        }
+
+        self::assertSame([], $panel->log, 'The panel zone must not be touched.');
+        self::assertSame([], $this->deletedBindings);
+    }
+
     public function testAnotherAccountsConnectionCannotBeUsed(): void
     {
         $import = $this->importZone(new InMemoryPanelZone(), []);
@@ -229,6 +282,10 @@ final class ImportZoneTest extends TestCase
 
         $bindings = self::createStub(BindingRepository::class);
         $bindings->method('findByDomainId')->willReturnCallback(fn (): ?DomainBinding => $this->savedBinding);
+        $bindings->method('delete')->willReturnCallback(function (DomainBinding $binding): void {
+            $this->deletedBindings[] = $binding->id->value ?? 0;
+            $this->savedBinding = null;
+        });
         $bindings->method('save')->willReturnCallback(function (DomainBinding $binding): DomainBinding {
             $this->savedBinding = $binding->id === null ? $binding->withId(BindingId::fromInt(1)) : $binding;
 
@@ -263,6 +320,30 @@ final class ImportZoneTest extends TestCase
                 self::createStub(SyncRunRepository::class),
             ),
         );
+    }
+
+    private function binding(int $id, int $managedBy): DomainBinding
+    {
+        return new DomainBinding(
+            BindingId::fromInt($id),
+            DomainId::fromInt(10),
+            ConnectionId::fromString('fedcba9876543210fedcba9876543210'),
+            ProviderZoneId::fromString('zone-old'),
+            $this->zone,
+            BindingMode::Export,
+            BindingStatus::Orphaned,
+            ClientId::fromInt($managedBy),
+            ClientId::fromInt(self::ADMIN),
+            true,
+            false,
+            null,
+            null,
+        );
+    }
+
+    private function currentBinding(): ?DomainBinding
+    {
+        return $this->savedBinding;
     }
 
     private function admin(): Actor
