@@ -8,6 +8,14 @@ use Zend_Db_Adapter_Abstract;
 
 final readonly class DatabaseSchema
 {
+    private const TABLES = [
+        'dns_providers_sync_runs',
+        'dns_providers_pending_bindings',
+        'dns_providers_bindings',
+        'dns_providers_credentials',
+        'dns_providers_connections',
+    ];
+
     public function __construct(
         private Zend_Db_Adapter_Abstract $db,
     ) {
@@ -17,6 +25,17 @@ final readonly class DatabaseSchema
     {
         foreach ($this->statements() as $statement) {
             $this->db->query($statement);
+        }
+    }
+
+    /**
+     * Removes everything the extension stored, including the encrypted
+     * credentials. Used when the extension is uninstalled.
+     */
+    public function drop(): void
+    {
+        foreach (self::TABLES as $table) {
+            $this->db->query('DROP TABLE IF EXISTS ' . $table);
         }
     }
 

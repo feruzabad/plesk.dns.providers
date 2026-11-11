@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../library/autoload.php';
 
+use PleskExt\DnsProviders\Composition\PleskServices;
 use PleskExt\DnsProviders\Extension;
+use PleskExt\DnsProviders\Infrastructure\Plesk\DatabaseSchema;
 use PleskExt\DnsProviders\Infrastructure\Plesk\DnsBackendRegistration;
 
 try {
@@ -36,6 +38,14 @@ $registration = DnsBackendRegistration::fromPlesk();
 
 if ($registration->isOwnedBy(Extension::ID)) {
     $registration->disable();
+}
+
+try {
+    // Connections, encrypted credentials, bindings, and history are removed
+    // with the extension. Provider zones are not touched.
+    (new DatabaseSchema(PleskServices::db()))->drop();
+} catch (Throwable) {
+    // Uninstalling must not fail because of leftover tables.
 }
 
 exit(0);
