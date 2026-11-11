@@ -1,0 +1,181 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PleskExt\DnsProviders\Infrastructure\Plesk\Repository;
+
+use DateTimeImmutable;
+use PleskExt\DnsProviders\Domain\BindingCollection;
+use PleskExt\DnsProviders\Domain\BindingId;
+use PleskExt\DnsProviders\Domain\BindingMode;
+use PleskExt\DnsProviders\Domain\BindingStatus;
+use PleskExt\DnsProviders\Domain\ClientId;
+use PleskExt\DnsProviders\Domain\ConnectionId;
+use PleskExt\DnsProviders\Domain\DomainBinding;
+use PleskExt\DnsProviders\Domain\DomainId;
+use PleskExt\DnsProviders\Domain\ProviderZoneId;
+use PleskExt\DnsProviders\Domain\ZoneName;
+use PleskExt\DnsProviders\Infrastructure\Plesk\PleskRow;
+use PleskExt\DnsProviders\Port\BindingRepository;
+use Zend_Db_Adapter_Abstract;
+
+final class PleskBindingRepository implements BindingRepository
+{
+    private const TABLE = 'dns_providers_bindings';
+
+    public function __construct(
+        private readonly Zend_Db_Adapter_Abstract $db,
+    ) {
+    }
+
+    public function save(DomainBinding $binding): DomainBinding
+    {
+        $now = date('Y-m-d H:i:s');
+        $data = [
+            'domain_id' => $binding->domainId->value,
+            'connection_id' => $binding->connectionId->value,
+            'provider_zone_id' => $binding->providerZoneId->value,
+            'zone_name' => $binding->zoneName->value,
+            'mode' => $binding->mode->value,
+            'status' => $binding->status->value,
+            'managed_by_client_id' => $binding->managedByClientId->value,
+            'domain_owner_client_id' => $binding->domainOwnerClientId->value,
+            'auto_sync' => $binding->autoSync ? 1 : 0,
+            'proxy_web_records' => $binding->proxyWebRecords ? 1 : 0,
+            'last_error' => $binding->lastError,
+            'last_synced_at' => $binding->lastSyncedAt?->format('Y-m-d H:i:s'),
+            'updated_at' => $now,
+        ];
+
+        if ($binding->id === null) {
+            $this->db->insert(self::TABLE, $data + ['created_at' => $now]);
+
+            return $binding->withId(BindingId::fromInt((int) $this->db->lastInsertId()));
+        }
+
+        $this->db->update(self::TABLE, $data, ['id = ?' => $binding->id->value]);
+
+        return $binding;
+    }
+
+    public function findByDomainId(DomainId $domainId): ?DomainBinding
+    {
+        $row = $this->db->fetchRow(
+            'SELECT * FROM ' . self::TABLE . ' WHERE domain_id = ?',
+            [$domainId->value],
+        );
+
+        return is_array($row) ? $this->map($row) : null;
+    }
+
+    public function findByZoneName(ZoneName $zoneName): ?DomainBinding
+    {
+        $row = $this->db->fetchRow(
+            'SELECT * FROM ' . self::TABLE . ' WHERE zone_name = ? ORDER BY id DESC LIMIT 1',
+            [$zoneName->value],
+        );
+
+        return is_array($row) ? $this->map($row) : null;
+    }
+
+    public function listByManagedBy(ClientId $clientId): BindingCollection
+    {
+        $rows = $this->db->fetchAll(
+            'SELECT * FROM ' . self::TABLE . ' WHERE managed_by_client_id = ? ORDER BY id',
+            [$clientId->value],
+        );
+        $bindings = [];
+
+        foreach ($rows as $row) {
+            if (is_array($row)) {
+                $bindings[] = $this->map($row);
+            }
+        }
+
+        return new BindingCollection(...$bindings);
+    }
+
+    /**
+     * @param list<BindingStatus> $statuses
+     */
+    public function listByStatuses(array $statuses, int $limit = 20): BindingCollection
+    {
+        if ($statuses === []) {
+            return new BindingCollection();
+        }
+
+        $placeholders = implode(',', array_fill(0, count($statuses), '?'));
+        $limit = max(1, min($limit, 100));
+        $rows = $this->db->fetchAll(
+            'SELECT * FROM ' . self::TABLE . ' WHERE status IN (' . $placeholders . ') ORDER BY updated_at ASC LIMIT ' . $limit,
+            array_map(static fn (BindingStatus $status): string => $status->value, $statuses),
+        );
+        $bindings = [];
+
+        foreach ($rows as $row) {
+            if (is_array($row)) {
+                $bindings[] = $this->map($row);
+            }
+        }
+
+        return new BindingCollection(...$bindings);
+    }
+
+    public function listByConnection(ConnectionId $connectionId): BindingCollection
+    {
+        $rows = $this->db->fetchAll(
+            'SELECT * FROM ' . self::TABLE . ' WHERE connection_id = ? ORDER BY id',
+            [$connectionId->value],
+        );
+        $bindings = [];
+
+        foreach ($rows as $row) {
+            if (is_array($row)) {
+                $bindings[] = $this->map($row);
+            }
+        }
+
+        return new BindingCollection(...$bindings);
+    }
+
+    public function countByConnection(ConnectionId $connectionId): int
+    {
+        $count = $this->db->fetchOne(
+            'SELECT COUNT(*) FROM ' . self::TABLE . ' WHERE connection_id = ?',
+            [$connectionId->value],
+        );
+
+        return (int) $count;
+    }
+
+    public function delete(DomainBinding $binding): void
+    {
+        if ($binding->id !== null) {
+            $this->db->delete(self::TABLE, ['id = ?' => $binding->id->value]);
+        }
+    }
+
+    /**
+     * @param array<array-key, mixed> $row
+     */
+    private function map(array $row): DomainBinding
+    {
+        $lastSyncedAt = PleskRow::nullableString($row, 'last_synced_at');
+
+        return new DomainBinding(
+            BindingId::fromInt(PleskRow::int($row, 'id')),
+            DomainId::fromInt(PleskRow::int($row, 'domain_id')),
+            ConnectionId::fromString(PleskRow::string($row, 'connection_id')),
+            ProviderZoneId::fromString(PleskRow::string($row, 'provider_zone_id')),
+            ZoneName::fromString(PleskRow::string($row, 'zone_name')),
+            BindingMode::from(PleskRow::string($row, 'mode')),
+            BindingStatus::from(PleskRow::string($row, 'status')),
+            ClientId::fromInt(PleskRow::int($row, 'managed_by_client_id')),
+            ClientId::fromInt(PleskRow::int($row, 'domain_owner_client_id')),
+            PleskRow::int($row, 'auto_sync') === 1,
+            PleskRow::int($row, 'proxy_web_records') === 1,
+            PleskRow::nullableString($row, 'last_error'),
+            $lastSyncedAt === null ? null : new DateTimeImmutable($lastSyncedAt),
+        );
+    }
+}

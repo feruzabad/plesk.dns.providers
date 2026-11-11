@@ -1,0 +1,120 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PleskExt\DnsProviders\Infrastructure\Plesk;
+
+use Zend_Db_Adapter_Abstract;
+
+final readonly class DatabaseSchema
+{
+    public function __construct(
+        private Zend_Db_Adapter_Abstract $db,
+    ) {
+    }
+
+    public function ensure(): void
+    {
+        foreach ($this->statements() as $statement) {
+            $this->db->query($statement);
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function statements(): array
+    {
+        return [
+            <<<'SQL'
+CREATE TABLE IF NOT EXISTS dns_providers_connections (
+    id VARCHAR(64) NOT NULL,
+    provider_id VARCHAR(32) NOT NULL,
+    owner_client_id INT UNSIGNED NOT NULL,
+    label VARCHAR(255) NOT NULL,
+    external_account_id VARCHAR(128) NULL,
+    status VARCHAR(16) NOT NULL,
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME NOT NULL,
+    PRIMARY KEY (id),
+    KEY owner_client_id (owner_client_id),
+    KEY provider_id (provider_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+SQL,
+            <<<'SQL'
+CREATE TABLE IF NOT EXISTS dns_providers_credentials (
+    connection_id VARCHAR(64) NOT NULL,
+    ciphertext MEDIUMTEXT NOT NULL,
+    updated_at DATETIME NOT NULL,
+    PRIMARY KEY (connection_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+SQL,
+            <<<'SQL'
+CREATE TABLE IF NOT EXISTS dns_providers_bindings (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    domain_id INT UNSIGNED NOT NULL,
+    connection_id VARCHAR(64) NOT NULL,
+    provider_zone_id VARCHAR(128) NOT NULL,
+    zone_name VARCHAR(255) NOT NULL,
+    mode VARCHAR(16) NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    managed_by_client_id INT UNSIGNED NOT NULL,
+    domain_owner_client_id INT UNSIGNED NOT NULL,
+    auto_sync TINYINT(1) NOT NULL DEFAULT 1,
+    proxy_web_records TINYINT(1) NOT NULL DEFAULT 0,
+    last_error TEXT NULL,
+    last_synced_at DATETIME NULL,
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY domain_id (domain_id),
+    KEY connection_id (connection_id),
+    KEY managed_by_client_id (managed_by_client_id),
+    KEY status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+SQL,
+            <<<'SQL'
+ALTER TABLE dns_providers_bindings ADD COLUMN IF NOT EXISTS proxy_web_records TINYINT(1) NOT NULL DEFAULT 0 AFTER auto_sync
+SQL,
+            <<<'SQL'
+CREATE TABLE IF NOT EXISTS dns_providers_pending_bindings (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    managed_by_client_id INT UNSIGNED NOT NULL,
+    connection_id VARCHAR(64) NOT NULL,
+    created_at DATETIME NOT NULL,
+    consumed_at DATETIME NULL,
+    PRIMARY KEY (id),
+    KEY managed_by_client_id (managed_by_client_id),
+    KEY consumed_at (consumed_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+SQL,
+            <<<'SQL'
+ALTER TABLE dns_providers_pending_bindings
+    ADD COLUMN IF NOT EXISTS zone_name VARCHAR(255) NULL AFTER connection_id,
+    ADD COLUMN IF NOT EXISTS failed_at DATETIME NULL AFTER consumed_at,
+    ADD COLUMN IF NOT EXISTS error TEXT NULL AFTER failed_at,
+    ADD INDEX IF NOT EXISTS zone_name (zone_name)
+SQL,
+            <<<'SQL'
+CREATE TABLE IF NOT EXISTS dns_providers_sync_runs (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    binding_id INT UNSIGNED NULL,
+    domain_id INT UNSIGNED NOT NULL,
+    trigger_type VARCHAR(16) NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    created_count INT UNSIGNED NOT NULL DEFAULT 0,
+    updated_count INT UNSIGNED NOT NULL DEFAULT 0,
+    deleted_count INT UNSIGNED NOT NULL DEFAULT 0,
+    unchanged_count INT UNSIGNED NOT NULL DEFAULT 0,
+    failure_count INT UNSIGNED NOT NULL DEFAULT 0,
+    error TEXT NULL,
+    started_at DATETIME NOT NULL,
+    finished_at DATETIME NULL,
+    PRIMARY KEY (id),
+    KEY binding_id (binding_id),
+    KEY domain_id (domain_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+SQL,
+        ];
+    }
+}
