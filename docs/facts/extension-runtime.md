@@ -93,6 +93,39 @@ The bare `/modules/<extension-id>/` serves the default action. Manual links
 must include `index.php/index/`; `/modules/<extension-id>/index/<action>`
 returns Plesk's 404 page.
 
+## User interface
+
+Observed on Plesk 18.0.82.2:
+
+- The pages use Plesk's own components: `renderTabs` for the two top-level
+  pages (domains, provider connections), `pm_View_List_Simple` with
+  `renderList` for every table, `pm_Form_Simple` for every form, and the
+  `form-box` / `form-row` markup for read-only details.
+- `pageTitle` is rendered by Plesk's layout as the page heading; a view must
+  not print its own `<h1>`.
+- One `pm_View_List_Simple` per action. Each list that can be reloaded has its
+  own data action returning `fetchData()` as JSON (`index-data`,
+  `connections-data`, `domain-data`).
+- A list created with `pageable => false` prints "NaN items total". The lists
+  are pageable with 100 entries per page.
+- Sorting and searching work on the cell's text. A column with `noEscape`
+  holds markup, so a name that should be sortable is a plain-text column and
+  its link is a separate column.
+- `renderSmallTools` renders a button row; it is used for "Back" on pages
+  without a form. `uplevelLink` had no visible effect.
+- Texts live in `plib/resources/locales/en-US.php` (`$messages`, parameters as
+  `%%name%%`). Controllers call `self::lmsg()`, views `$this->lmsg()`, hooks,
+  the long task, and the sub-form `pm_Locale::lmsg()`. A missing key is shown
+  as `[[key]]` at run time only; `tests/Unit/LocaleTest.php` checks that every
+  key used exists and every key defined is used.
+- Not translated: error messages raised by the application layer and provider
+  errors, which are shown as they are.
+
+Validated in the browser as administrator with the scoped package: both tabs,
+the domain page, sync, unbind, the import preview and import, bind, the
+connection form, the blocked removal of a connection in use, and the "DNS
+provider" section of the Add Subscription form.
+
 ## Form hook
 
 `hooks/Form.php` injects a "DNS provider" section into Plesk's Add Domain and

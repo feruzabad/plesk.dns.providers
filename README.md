@@ -74,6 +74,7 @@ relocatable extension loader.
 
 - `src/` — Plesk extension root (`meta.xml`, `plib`, `htdocs`, `_meta`)
 - `src/plib/library/DnsProviders/` — namespaced application code
+- `src/plib/resources/locales/` — interface texts
 - `tests/` — unit and contract tests
 - `docs/` — committed project facts and decisions
 
