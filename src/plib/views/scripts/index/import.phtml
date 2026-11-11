@@ -1,0 +1,84 @@
+<?php
+$describe = static function (\PleskExt\DnsProviders\Domain\Record $record): string {
+    $ttl = $record->ttl->isAuto() ? 'auto' : $record->ttl->secondsOr(0) . 's';
+
+    return sprintf('%s %s (TTL %s)', $record->type()->value, $record->name->value, $ttl);
+};
+$list = function (array $records) use ($describe): void {
+    echo '<ul>';
+
+    foreach ($records as $record) {
+        echo '<li><code>', $this->escape($describe($record)), '</code></li>';
+    }
+
+    echo '</ul>';
+};
+?>
+<h1>Import an existing provider zone</h1>
+
+<?php if (!$this->hasOptions): ?>
+    <p>
+        A zone can be imported for a domain that has an active Plesk DNS zone, is not
+        already bound, and when this account owns at least one provider connection.
+    </p>
+    <p><a href="<?= $this->escape($this->baseUrl) ?>">Back</a></p>
+<?php elseif ($this->plan === null): ?>
+    <p>
+        Use this when the domain's DNS zone already exists at the provider. The records
+        of the provider zone replace the records of the Plesk zone. Nothing is added to
+        or deleted from the provider zone. After the import, Plesk is the source of
+        truth, and later changes in Plesk are synchronized to the provider.
+    </p>
+    <p>The next step shows exactly what will change before anything is written.</p>
+    <?php if ($this->form !== null): ?>
+        <?= $this->form ?>
+    <?php else: ?>
+        <p><a href="<?= $this->escape($this->actionUrl) ?>import">Back</a></p>
+    <?php endif; ?>
+<?php else: ?>
+    <?php $plan = $this->plan; ?>
+    <h2><?= $this->escape($this->domainName) ?></h2>
+    <p>
+        Provider zone status: <strong><?= $this->escape($plan->providerZone->status->value) ?></strong>.
+        <?= (int) $plan->alreadyInPanel ?> record(s) are already identical in Plesk.
+    </p>
+
+    <h3>Records copied into Plesk (<?= count($plan->toAdd) ?>)</h3>
+    <?php $plan->toAdd === [] ? print('<p>None.</p>') : $list($plan->toAdd); ?>
+
+    <h3>Plesk records removed (<?= count($plan->toRemove) ?>)</h3>
+    <p>These exist in Plesk but not at the provider. The apex NS records are kept.</p>
+    <?php $plan->toRemove === [] ? print('<p>None.</p>') : $list($plan->toRemove); ?>
+
+    <h3>Provider records that will change (<?= count($plan->providerChanges) ?>)</h3>
+    <p>
+        Proxying is one setting for the whole zone. Records whose proxy state differs
+        from the setting you chose are switched at the provider on the first
+        synchronization.
+    </p>
+    <?php $plan->providerChanges === [] ? print('<p>None.</p>') : $list($plan->providerChanges); ?>
+
+    <h3>Provider records that are not imported (<?= count($plan->unsupported) ?>)</h3>
+    <p>
+        These record types cannot be managed from Plesk. They stay at the provider
+        untouched and are not shown in Plesk.
+    </p>
+    <?php if ($plan->unsupported->isEmpty()): ?>
+        <p>None.</p>
+    <?php else: ?>
+        <ul>
+            <?php foreach ($plan->unsupported as $unsupported): ?>
+                <li>
+                    <code><?= $this->escape($unsupported->recordType . ' ' . $unsupported->name->value) ?></code>
+                    &mdash; <?= $this->escape($unsupported->reason) ?>
+                </li>
+            <?php endforeach; ?>
+        </ul>
+    <?php endif; ?>
+
+    <p>
+        The domain is bound only if Plesk accepts every record. If Plesk rejects one,
+        the domain stays unbound and the provider zone is not changed.
+    </p>
+    <?= $this->form ?>
+<?php endif; ?>

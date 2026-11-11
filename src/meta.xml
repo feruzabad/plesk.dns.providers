@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module>
+  <id>dns-providers</id>
+  <name>DNS Providers</name>
+  <description>Provider-agnostic DNS integration for Plesk. Cloudflare first.</description>
+  <category>dns</category>
+  <version>0.1.0</version>
+  <release>1</release>
+  <vendor>DNS Providers contributors</vendor>
+  <plesk_min_version>18.0.82</plesk_min_version>
+  <os>unix</os>
+</module>

@@ -1,0 +1,17 @@
+# 0.1.0
+
+* Initial extension skeleton.
+* Plesk DNS capture spike.
+* Cloudflare record-fidelity spike.
+* Fix the Add Domain provider selector: the choice was never submitted.
+* Tie the creation-time provider choice to the new domain's name.
+* Show failed creation-time provider setups in the domain list.
+* Remove connections and stored credentials when their owner account is removed.
+* Import an existing provider zone into Plesk and bind it.
+* Fix the buttons on the domain page: all three were rendered into the first form.
+* Let the new hosting provider bind a domain that moved from another account.
+* Remove a provider connection that no domain uses.
+* Optionally delete the provider zone when unbinding a domain.
+* Delete removed records before creates/updates, fixing `81053` conflicts when a
+  host changes A/AAAA/CNAME type.
+* Show recent synchronization runs on the domain page.

@@ -1,0 +1,116 @@
+<h1><?= $this->escape($this->pageTitle) ?></h1>
+
+<h2>Provider connections</h2>
+
+<p><a href="<?= $this->escape($this->actionUrl) ?>connection">Add a Cloudflare connection</a></p>
+
+<?php if ($this->connections === []): ?>
+    <p>No provider connections yet.</p>
+<?php else: ?>
+    <table class="table">
+        <thead>
+        <tr>
+            <th>Label</th>
+            <th>Provider</th>
+            <th>Account</th>
+            <th>Status</th>
+            <th></th>
+        </tr>
+        </thead>
+        <tbody>
+        <?php foreach ($this->connections as $connection): ?>
+            <tr>
+                <td><?= $this->escape($connection->label) ?></td>
+                <td><?= $this->escape($connection->providerId->value) ?></td>
+                <td><?= $this->escape($connection->externalAccountId?->value ?? '') ?></td>
+                <td><?= $this->escape($connection->status->value) ?></td>
+                <td>
+                    <a href="<?= $this->escape($this->actionUrl) ?>remove-connection?id=<?= $this->escape($connection->id->value) ?>">Remove</a>
+                </td>
+            </tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+<?php endif; ?>
+
+<h2>Domains</h2>
+
+<p>
+    <a href="<?= $this->escape($this->actionUrl) ?>bind">Bind a domain</a>
+    &nbsp;|&nbsp;
+    <a href="<?= $this->escape($this->actionUrl) ?>import">Import an existing provider zone</a>
+</p>
+
+<?php if ($this->domains === []): ?>
+    <p>No domains are hosted by this account.</p>
+<?php else: ?>
+    <table class="table">
+        <thead>
+        <tr>
+            <th>Domain</th>
+            <th>DNS</th>
+            <th>Provider connection</th>
+            <th>Sync status</th>
+            <th>Last error</th>
+        </tr>
+        </thead>
+        <tbody>
+        <?php foreach ($this->domains as $row): ?>
+            <?php
+            $domain = $row['domain'];
+            $binding = $row['binding'];
+            $connection = $row['connection'];
+            $creationFailure = $row['creationFailure'];
+            ?>
+            <tr>
+                <td>
+                    <a href="<?= $this->escape($this->actionUrl) ?>domain?id=<?= $domain->id->value ?>">
+                        <?= $this->escape($domain->name->value) ?>
+                    </a>
+                </td>
+                <td><?= $domain->dnsEnabled ? 'enabled' : 'disabled' ?></td>
+                <td><?= $binding === null ? 'not bound' : $this->escape($connection?->label ?? $binding->connectionId->value) ?></td>
+                <?php if ($binding !== null): ?>
+                    <td><?= $this->escape($binding->status->value) ?></td>
+                    <td><?= $this->escape($binding->lastError ?? '') ?></td>
+                <?php elseif ($creationFailure !== null): ?>
+                    <td>setup failed</td>
+                    <td><?= $this->escape($creationFailure->error ?? '') ?></td>
+                <?php else: ?>
+                    <td></td>
+                    <td></td>
+                <?php endif; ?>
+            </tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+<?php endif; ?>
+
+<?php if ($this->leftBehind !== []): ?>
+    <h2>Bindings of domains this account no longer hosts</h2>
+    <p>
+        These domains moved to another hosting account. Their synchronization has
+        stopped and the provider zones were kept. A binding disappears when the new
+        hosting account binds the domain, or when you remove it.
+    </p>
+    <table class="table">
+        <thead>
+        <tr>
+            <th>Provider zone</th>
+            <th>Provider connection</th>
+        </tr>
+        </thead>
+        <tbody>
+        <?php foreach ($this->leftBehind as $row): ?>
+            <tr>
+                <td>
+                    <a href="<?= $this->escape($this->actionUrl) ?>domain?id=<?= $row['binding']->domainId->value ?>">
+                        <?= $this->escape($row['binding']->zoneName->value) ?>
+                    </a>
+                </td>
+                <td><?= $this->escape($row['connection']?->label ?? $row['binding']->connectionId->value) ?></td>
+            </tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+<?php endif; ?>

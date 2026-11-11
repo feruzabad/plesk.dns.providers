@@ -1,0 +1,35 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../library/autoload.php';
+
+use PleskExt\DnsProviders\Infrastructure\Plesk\Dns\PleskBackendPayloadParser;
+use PleskExt\DnsProviders\Infrastructure\Plesk\Dns\PleskCommandType;
+use PleskExt\DnsProviders\Infrastructure\Plesk\PleskLogger;
+use PleskExt\DnsProviders\Composition\PleskServices;
+
+$input = stream_get_contents(STDIN);
+
+try {
+    PleskServices::schema();
+    $payload = (new PleskBackendPayloadParser())->parse($input === false ? '' : $input);
+    $capture = PleskServices::captureZone();
+
+    foreach ($payload as $command) {
+        if ($command->zone === null) {
+            continue;
+        }
+
+        if ($command->type === PleskCommandType::Delete) {
+            $capture->captureDeleted($command->zone->name);
+            continue;
+        }
+
+        $capture->capture($command->zone->name);
+    }
+} catch (Throwable $exception) {
+    PleskLogger::error($exception->getMessage());
+}
+
+exit(0);

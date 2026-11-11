@@ -1,0 +1,150 @@
+<?php
+// Plesk gives the submit button of every pm_Form_Simple the same element id and
+// attaches its script by that id. With several forms on one page all buttons
+// would be rendered into the first form, so each form gets its own button id.
+$form = static fn (\pm_Form_Simple $form, string $name): string => str_replace(
+    "'btn-send'",
+    "'btn-send-" . $name . "'",
+    (string) $form,
+);
+?>
+<h1><?= $this->escape($this->domain->name->value) ?></h1>
+
+<p><a href="<?= $this->escape($this->baseUrl) ?>">Back</a></p>
+
+<table class="table">
+    <tbody>
+    <tr>
+        <th>Plesk DNS</th>
+        <td><?= $this->domain->dnsEnabled ? 'enabled' : 'disabled' ?></td>
+    </tr>
+    <?php if ($this->binding !== null): ?>
+        <tr>
+            <th>Provider</th>
+            <td><?= $this->escape($this->connection?->providerId->value ?? '') ?></td>
+        </tr>
+        <tr>
+            <th>Connection</th>
+            <td><?= $this->escape($this->connection?->label ?? $this->binding->connectionId->value) ?></td>
+        </tr>
+        <tr>
+            <th>Provider zone</th>
+            <td><?= $this->escape($this->binding->zoneName->value) ?></td>
+        </tr>
+        <tr>
+            <th>Status</th>
+            <td><?= $this->hosted ? $this->escape($this->binding->status->value) : 'orphaned' ?></td>
+        </tr>
+        <tr>
+            <th>Proxy web records</th>
+            <td><?= $this->binding->proxyWebRecords ? 'yes' : 'no' ?></td>
+        </tr>
+        <tr>
+            <th>Last error</th>
+            <td><?= $this->escape($this->binding->lastError ?? '') ?></td>
+        </tr>
+        <tr>
+            <th>Last synchronized</th>
+            <td><?= $this->escape($this->binding->lastSyncedAt?->format('Y-m-d H:i:s') ?? 'never') ?></td>
+        </tr>
+    <?php endif; ?>
+    </tbody>
+</table>
+
+<?php if ($this->providerZone !== null): ?>
+    <h2>Provider zone</h2>
+    <p>Status: <strong><?= $this->escape($this->providerZone->status->value) ?></strong></p>
+
+    <?php if (!$this->providerZone->isActive()): ?>
+        <p>Update the domain's nameservers at the registrar to the following values:</p>
+        <ul>
+            <?php foreach ($this->providerZone->nameservers as $nameserver): ?>
+                <li><code><?= $this->escape($nameserver->value) ?></code></li>
+            <?php endforeach; ?>
+        </ul>
+        <p>After the registrar change propagates, click <strong>Sync now</strong> to refresh the status.</p>
+    <?php else: ?>
+        <p>The provider zone is active.</p>
+    <?php endif; ?>
+<?php endif; ?>
+
+<?php if ($this->binding !== null && !$this->hosted): ?>
+    <h2>No longer hosted by this account</h2>
+    <p>
+        This domain moved to another hosting account, so it is no longer
+        synchronized with your provider connection. The provider zone was kept.
+        Removing the binding does not delete the provider zone.
+    </p>
+    <?= $form($this->unbindForm, 'unbind') ?>
+<?php elseif ($this->binding === null): ?>
+    <p>This domain is not bound to a provider yet.</p>
+    <?php if ($this->replacesPreviousBinding): ?>
+        <p>
+            The previous hosting account had connected this domain to a DNS provider.
+            That connection no longer applies. Binding the domain with one of your
+            connections replaces it.
+        </p>
+    <?php endif; ?>
+    <?php if ($this->creationFailure !== null): ?>
+        <p>
+            A DNS provider was chosen when this domain was created
+            (<?= $this->escape($this->creationFailure->failedAt?->format('Y-m-d H:i:s') ?? '') ?>),
+            but the provider setup failed and the domain stayed on Plesk DNS:
+        </p>
+        <p><strong><?= $this->escape($this->creationFailure->error ?? '') ?></strong></p>
+    <?php endif; ?>
+    <p><a href="<?= $this->escape($this->actionUrl) ?>bind">Bind a domain</a></p>
+<?php else: ?>
+    <?php if (!$this->syncRuns->isEmpty()): ?>
+        <h2>Recent synchronizations</h2>
+        <table class="table">
+            <thead>
+            <tr>
+                <th>Started</th>
+                <th>Trigger</th>
+                <th>Status</th>
+                <th>Created</th>
+                <th>Updated</th>
+                <th>Deleted</th>
+                <th>Unchanged</th>
+                <th>Failures</th>
+                <th>Error</th>
+            </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($this->syncRuns as $run): ?>
+                <tr>
+                    <td><?= $this->escape($run->startedAt->format('Y-m-d H:i:s')) ?></td>
+                    <td><?= $this->escape($run->trigger) ?></td>
+                    <td><?= $this->escape($run->status) ?></td>
+                    <td><?= $run->created ?></td>
+                    <td><?= $run->updated ?></td>
+                    <td><?= $run->deleted ?></td>
+                    <td><?= $run->unchanged ?></td>
+                    <td><?= $run->failures ?></td>
+                    <td><?= $this->escape($run->error ?? '') ?></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    <?php endif; ?>
+
+    <h2>Proxy web records</h2>
+    <p>
+        Proxying routes A, AAAA, and CNAME records through Cloudflare. This is
+        applied to every A/AAAA/CNAME record in the zone, including mail and
+        nameserver records, so enable it only when that is intended.
+    </p>
+    <?= $form($this->proxyForm, 'proxy') ?>
+
+    <h2>Synchronize</h2>
+    <?= $form($this->syncForm, 'sync') ?>
+
+    <h2>Unbind</h2>
+    <p>
+        Unbinding stops synchronization. The provider zone is kept unless you choose
+        to delete it. Deleting the zone removes all of its records at the provider;
+        if the domain's nameservers point to the provider, the domain stops resolving.
+    </p>
+    <?= $form($this->unbindForm, 'unbind') ?>
+<?php endif; ?>
