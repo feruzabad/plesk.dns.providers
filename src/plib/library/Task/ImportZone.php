@@ -62,11 +62,11 @@ final class Modules_DnsProviders_Task_ImportZone extends pm_LongTask_Task
 
         $domain = $this->stringParam(self::PARAM_DOMAIN_NAME);
 
-        return match ($this->getStatus()) {
-            self::STATUS_ERROR => sprintf('The DNS zone of %s was not imported.', $domain),
-            self::STATUS_DONE => sprintf('The DNS zone of %s was imported.', $domain),
-            default => sprintf('Importing the DNS zone of %s from the provider', $domain),
-        };
+        return pm_Locale::lmsg(match ($this->getStatus()) {
+            self::STATUS_ERROR => 'taskImportFailed',
+            self::STATUS_DONE => 'taskImportDone',
+            default => 'taskImportRunning',
+        }, ['domain' => $domain]);
     }
 
     /**
@@ -79,7 +79,7 @@ final class Modules_DnsProviders_Task_ImportZone extends pm_LongTask_Task
 
     public function getDescription(): string
     {
-        return sprintf('Import the DNS zone of %s from the provider', $this->stringParam(self::PARAM_DOMAIN_NAME));
+        return pm_Locale::lmsg('taskImportDescription', ['domain' => $this->stringParam(self::PARAM_DOMAIN_NAME)]);
     }
 
     /**
@@ -103,29 +103,29 @@ final class Modules_DnsProviders_Task_ImportZone extends pm_LongTask_Task
         );
 
         if ($result->binding === null) {
-            throw new RuntimeException(sprintf(
-                'The DNS zone of %s was not bound: Plesk could not reproduce %d record(s) of the provider zone. '
-                . 'Nothing was changed at the provider.%s Open the import preview again to see the remaining differences.',
-                $domain,
-                count($result->remaining->toAdd) + count($result->remaining->toRemove),
-                $result->failures === [] ? '' : ' First error: ' . $result->failures[0]->reason,
-            ));
+            $count = count($result->remaining->toAdd) + count($result->remaining->toRemove);
+
+            throw new RuntimeException($result->failures === []
+                ? pm_Locale::lmsg('taskImportNotBound', ['domain' => $domain, 'count' => $count])
+                : pm_Locale::lmsg('taskImportNotBoundFirstError', [
+                    'domain' => $domain,
+                    'count' => $count,
+                    'error' => $result->failures[0]->reason,
+                ]));
         }
 
         if ($result->binding->status === BindingStatus::Error) {
-            return sprintf(
-                'The DNS zone of %s was imported and the domain is bound, but the first synchronization failed: %s',
-                $domain,
-                $result->binding->lastError ?? 'unknown error',
-            );
+            return pm_Locale::lmsg('taskImportBoundSyncFailed', [
+                'domain' => $domain,
+                'error' => $result->binding->lastError ?? '',
+            ]);
         }
 
-        return sprintf(
-            'The DNS zone of %s was imported (%d record(s) added to Plesk, %d removed) and the domain is bound.',
-            $domain,
-            $result->added,
-            $result->removed,
-        );
+        return pm_Locale::lmsg('taskImportBound', [
+            'domain' => $domain,
+            'added' => $result->added,
+            'removed' => $result->removed,
+        ]);
     }
 
     private function stringParam(string $name): string

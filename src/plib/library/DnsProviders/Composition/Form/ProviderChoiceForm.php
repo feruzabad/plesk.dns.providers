@@ -25,21 +25,21 @@ final class ProviderChoiceForm extends \pm_Form_SubForm
 
     public function init(): void
     {
-        $this->setLegend('DNS provider');
+        $this->setLegend(\pm_Locale::lmsg('formLegend'));
 
-        $options = ['' => 'Plesk DNS'];
+        $options = ['' => \pm_Locale::lmsg('formPleskDns')];
 
         foreach ($this->connections as $connection) {
             $options[$connection->id->value] = $connection->label;
         }
 
         $this->addElement('select', 'dns_providers_connection_id', [
-            'label' => 'Host DNS with',
+            'label' => \pm_Locale::lmsg('formHostWith'),
             'multiOptions' => $options,
             'value' => '',
         ]);
         $this->addElement('description', 'dns_providers_connection_hint', [
-            'description' => 'Choose a connection to host the new domain on the provider. The domain is added to Plesk first and synchronized immediately.',
+            'description' => \pm_Locale::lmsg('formHint'),
             'escape' => false,
             'tag' => '',
         ]);

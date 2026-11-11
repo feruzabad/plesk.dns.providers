@@ -7,144 +7,123 @@ $form = static fn (\pm_Form_Simple $form, string $name): string => str_replace(
     "'btn-send-" . $name . "'",
     (string) $form,
 );
+$row = fn (string $label, string $value): string => sprintf(
+    '<div class="form-row"><div class="field-name">%s</div><div class="field-value">%s</div></div>',
+    $this->escape($this->lmsg($label)),
+    $this->escape($value),
+);
+$section = fn (string $title): string => sprintf(
+    '<div class="title"><div class="title-area"><h3><span>%s</span></h3></div></div>',
+    $this->escape($this->lmsg($title)),
+);
 ?>
-<h1><?= $this->escape($this->domain->name->value) ?></h1>
-
-<p><a href="<?= $this->escape($this->baseUrl) ?>">Back</a></p>
-
-<table class="table">
-    <tbody>
-    <tr>
-        <th>Plesk DNS</th>
-        <td><?= $this->domain->dnsEnabled ? 'enabled' : 'disabled' ?></td>
-    </tr>
-    <?php if ($this->binding !== null): ?>
-        <tr>
-            <th>Provider</th>
-            <td><?= $this->escape($this->connection?->providerId->value ?? '') ?></td>
-        </tr>
-        <tr>
-            <th>Connection</th>
-            <td><?= $this->escape($this->connection?->label ?? $this->binding->connectionId->value) ?></td>
-        </tr>
-        <tr>
-            <th>Provider zone</th>
-            <td><?= $this->escape($this->binding->zoneName->value) ?></td>
-        </tr>
-        <tr>
-            <th>Status</th>
-            <td><?= $this->hosted ? $this->escape($this->binding->status->value) : 'orphaned' ?></td>
-        </tr>
-        <tr>
-            <th>Proxy web records</th>
-            <td><?= $this->binding->proxyWebRecords ? 'yes' : 'no' ?></td>
-        </tr>
-        <tr>
-            <th>Last error</th>
-            <td><?= $this->escape($this->binding->lastError ?? '') ?></td>
-        </tr>
-        <tr>
-            <th>Last synchronized</th>
-            <td><?= $this->escape($this->binding->lastSyncedAt?->format('Y-m-d H:i:s') ?? 'never') ?></td>
-        </tr>
-    <?php endif; ?>
-    </tbody>
-</table>
+<?= $this->renderSmallTools($this->backTools) ?>
+<div class="form-box">
+    <?= $section('sectionBinding') ?>
+    <div class="content">
+        <div class="content-area">
+            <?= $row('fieldPleskDns', $this->lmsg($this->domain->dnsEnabled ? 'enabled' : 'disabled')) ?>
+            <?php if ($this->binding !== null): ?>
+                <?= $row('fieldProviderName', $this->connection?->providerId->value ?? '') ?>
+                <?= $row('fieldConnectionName', $this->connection?->label ?? $this->binding->connectionId->value) ?>
+                <?= $row('fieldProviderZone', $this->binding->zoneName->value) ?>
+                <?= $row('fieldStatus', $this->bindingStatus) ?>
+                <?= $row('fieldProxyState', $this->lmsg($this->binding->proxyWebRecords ? 'yes' : 'no')) ?>
+                <?= $row('fieldLastError', $this->binding->lastError ?? '') ?>
+                <?= $row('fieldLastSynced', $this->binding->lastSyncedAt?->format('Y-m-d H:i:s') ?? $this->lmsg('never')) ?>
+            <?php else: ?>
+                <?= $row('fieldStatus', $this->lmsg('notBound')) ?>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
 
 <?php if ($this->providerZone !== null): ?>
-    <h2>Provider zone</h2>
-    <p>Status: <strong><?= $this->escape($this->providerZone->status->value) ?></strong></p>
-
-    <?php if (!$this->providerZone->isActive()): ?>
-        <p>Update the domain's nameservers at the registrar to the following values:</p>
-        <ul>
-            <?php foreach ($this->providerZone->nameservers as $nameserver): ?>
-                <li><code><?= $this->escape($nameserver->value) ?></code></li>
-            <?php endforeach; ?>
-        </ul>
-        <p>After the registrar change propagates, click <strong>Sync now</strong> to refresh the status.</p>
-    <?php else: ?>
-        <p>The provider zone is active.</p>
-    <?php endif; ?>
+    <div class="form-box">
+        <?= $section('sectionProviderZone') ?>
+        <div class="content">
+            <div class="content-area">
+                <?= $row('fieldZoneStatus', $this->providerZone->status->value) ?>
+                <?php if (!$this->providerZone->isActive()): ?>
+                    <p><?= $this->escape($this->lmsg('nameserversIntro')) ?></p>
+                    <ul>
+                        <?php foreach ($this->providerZone->nameservers as $nameserver): ?>
+                            <li><code><?= $this->escape($nameserver->value) ?></code></li>
+                        <?php endforeach; ?>
+                    </ul>
+                    <p><?= $this->escape($this->lmsg('nameserversAfter')) ?></p>
+                <?php else: ?>
+                    <p><?= $this->escape($this->lmsg('providerZoneActive')) ?></p>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
 <?php endif; ?>
 
 <?php if ($this->binding !== null && !$this->hosted): ?>
-    <h2>No longer hosted by this account</h2>
-    <p>
-        This domain moved to another hosting account, so it is no longer
-        synchronized with your provider connection. The provider zone was kept.
-        Removing the binding does not delete the provider zone.
-    </p>
-    <?= $form($this->unbindForm, 'unbind') ?>
+    <div class="form-box">
+        <?= $section('sectionLeftBehind') ?>
+        <div class="content">
+            <div class="content-area">
+                <p><?= $this->escape($this->lmsg('leftBehindIntro')) ?></p>
+                <?= $form($this->unbindForm, 'unbind') ?>
+            </div>
+        </div>
+    </div>
 <?php elseif ($this->binding === null): ?>
-    <p>This domain is not bound to a provider yet.</p>
+    <p><?= $this->escape($this->lmsg('domainNotBound')) ?></p>
     <?php if ($this->replacesPreviousBinding): ?>
-        <p>
-            The previous hosting account had connected this domain to a DNS provider.
-            That connection no longer applies. Binding the domain with one of your
-            connections replaces it.
-        </p>
+        <p><?= $this->escape($this->lmsg('replacesPrevious')) ?></p>
     <?php endif; ?>
     <?php if ($this->creationFailure !== null): ?>
         <p>
-            A DNS provider was chosen when this domain was created
-            (<?= $this->escape($this->creationFailure->failedAt?->format('Y-m-d H:i:s') ?? '') ?>),
-            but the provider setup failed and the domain stayed on Plesk DNS:
+            <?= $this->escape($this->lmsg('creationFailed', [
+                'date' => $this->creationFailure->failedAt?->format('Y-m-d H:i:s') ?? '',
+            ])) ?>
         </p>
         <p><strong><?= $this->escape($this->creationFailure->error ?? '') ?></strong></p>
     <?php endif; ?>
-    <p><a href="<?= $this->escape($this->actionUrl) ?>bind">Bind a domain</a></p>
+    <p>
+        <a href="<?= $this->escape($this->actionUrl) ?>bind"><?= $this->escape($this->lmsg('toolBind')) ?></a>
+        &nbsp;|&nbsp;
+        <a href="<?= $this->escape($this->actionUrl) ?>import"><?= $this->escape($this->lmsg('toolImport')) ?></a>
+    </p>
 <?php else: ?>
-    <?php if (!$this->syncRuns->isEmpty()): ?>
-        <h2>Recent synchronizations</h2>
-        <table class="table">
-            <thead>
-            <tr>
-                <th>Started</th>
-                <th>Trigger</th>
-                <th>Status</th>
-                <th>Created</th>
-                <th>Updated</th>
-                <th>Deleted</th>
-                <th>Unchanged</th>
-                <th>Failures</th>
-                <th>Error</th>
-            </tr>
-            </thead>
-            <tbody>
-            <?php foreach ($this->syncRuns as $run): ?>
-                <tr>
-                    <td><?= $this->escape($run->startedAt->format('Y-m-d H:i:s')) ?></td>
-                    <td><?= $this->escape($run->trigger) ?></td>
-                    <td><?= $this->escape($run->status) ?></td>
-                    <td><?= $run->created ?></td>
-                    <td><?= $run->updated ?></td>
-                    <td><?= $run->deleted ?></td>
-                    <td><?= $run->unchanged ?></td>
-                    <td><?= $run->failures ?></td>
-                    <td><?= $this->escape($run->error ?? '') ?></td>
-                </tr>
-            <?php endforeach; ?>
-            </tbody>
-        </table>
-    <?php endif; ?>
+    <div class="form-box">
+        <?= $section('sectionRuns') ?>
+        <div class="content">
+            <div class="content-area">
+                <?= $this->renderList($this->runList) ?>
+            </div>
+        </div>
+    </div>
 
-    <h2>Proxy web records</h2>
-    <p>
-        Proxying routes A, AAAA, and CNAME records through Cloudflare. This is
-        applied to every A/AAAA/CNAME record in the zone, including mail and
-        nameserver records, so enable it only when that is intended.
-    </p>
-    <?= $form($this->proxyForm, 'proxy') ?>
+    <div class="form-box">
+        <?= $section('sectionProxy') ?>
+        <div class="content">
+            <div class="content-area">
+                <p><?= $this->escape($this->lmsg('proxyIntro')) ?></p>
+                <?= $form($this->proxyForm, 'proxy') ?>
+            </div>
+        </div>
+    </div>
 
-    <h2>Synchronize</h2>
-    <?= $form($this->syncForm, 'sync') ?>
+    <div class="form-box">
+        <?= $section('sectionSync') ?>
+        <div class="content">
+            <div class="content-area">
+                <?= $form($this->syncForm, 'sync') ?>
+            </div>
+        </div>
+    </div>
 
-    <h2>Unbind</h2>
-    <p>
-        Unbinding stops synchronization. The provider zone is kept unless you choose
-        to delete it. Deleting the zone removes all of its records at the provider;
-        if the domain's nameservers point to the provider, the domain stops resolving.
-    </p>
-    <?= $form($this->unbindForm, 'unbind') ?>
+    <div class="form-box">
+        <?= $section('sectionUnbind') ?>
+        <div class="content">
+            <div class="content-area">
+                <p><?= $this->escape($this->lmsg('unbindIntro')) ?></p>
+                <?= $form($this->unbindForm, 'unbind') ?>
+            </div>
+        </div>
+    </div>
 <?php endif; ?>

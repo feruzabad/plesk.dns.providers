@@ -1,15 +1,7 @@
-<h1>Bind a domain</h1>
-
 <?php if (!$this->hasOptions): ?>
-    <p>
-        A domain can be bound when it has an active Plesk DNS zone, is not already bound,
-        and this account owns at least one provider connection.
-    </p>
-    <p><a href="<?= $this->escape($this->baseUrl) ?>">Back</a></p>
+    <p><?= $this->escape($this->lmsg('bindUnavailable')) ?></p>
+    <?= $this->renderSmallTools($this->backTools) ?>
 <?php else: ?>
-    <p>
-        Binding a domain makes its Plesk DNS zone the source of truth. Existing records
-        are copied to the provider; later Plesk changes are synchronized automatically.
-    </p>
+    <p><?= $this->escape($this->lmsg('bindIntro')) ?></p>
     <?= $this->form ?>
 <?php endif; ?>

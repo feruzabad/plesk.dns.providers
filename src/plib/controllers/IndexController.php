@@ -7,13 +7,17 @@ require_once __DIR__ . '/../library/autoload.php';
 use PleskExt\DnsProviders\Domain\Actor;
 use PleskExt\DnsProviders\Domain\BindingStatus;
 use PleskExt\DnsProviders\Domain\ConnectionId;
+use PleskExt\DnsProviders\Domain\DomainBinding;
 use PleskExt\DnsProviders\Domain\DomainId;
 use PleskExt\DnsProviders\Domain\PendingBinding;
-use PleskExt\DnsProviders\Extension;
+use PleskExt\DnsProviders\Domain\Record;
+use PleskExt\DnsProviders\Domain\ZoneImportPlan;
 use PleskExt\DnsProviders\Composition\PleskServices;
 
 final class IndexController extends pm_Controller_Action
 {
+    private const DATE_FORMAT = 'Y-m-d H:i:s';
+
     private ?Actor $actor = null;
 
     public function init(): void
@@ -25,80 +29,60 @@ final class IndexController extends pm_Controller_Action
         $actor = PleskServices::actor();
 
         if (!$actor->canAccessExtension()) {
-            throw new pm_Exception('Permission denied');
+            throw new pm_Exception(self::lmsg('permissionDenied'));
         }
 
         $this->actor = $actor;
-        $this->view->assign('pageTitle', Extension::NAME);
+        $this->view->assign('pageTitle', self::lmsg('title'));
         $this->view->assign('baseUrl', pm_Context::getBaseUrl());
-        $this->view->assign('actionUrl', pm_Context::getBaseUrl() . 'index.php/index/');
+        $this->view->assign('actionUrl', $this->actionUrl(''));
+        $this->view->assign('tabs', [
+            ['title' => self::lmsg('tabDomains'), 'action' => 'index'],
+            ['title' => self::lmsg('tabConnections'), 'action' => 'connections'],
+        ]);
     }
 
     public function indexAction(): void
     {
-        $actor = $this->actor();
-        $connections = PleskServices::connections()->listOwnedBy($actor->clientId);
-        $bindings = PleskServices::bindings()->listByManagedBy($actor->clientId);
-        $domains = PleskServices::domains()->listHostedBy($actor->clientId);
-        $failures = $this->creationFailures($actor);
-        $imports = $this->importTasks($actor);
-        $domainRows = [];
+        $this->view->assign('list', $this->domainList());
+    }
 
-        foreach ($domains as $domain) {
-            $binding = $bindings->findByDomainId($domain->id);
-            $domainRows[] = [
-                'domain' => $domain,
-                'binding' => $binding,
-                'import' => $binding === null ? ($imports[$domain->id->value] ?? null) : null,
-                'creationFailure' => $binding === null ? ($failures[$domain->name->value] ?? null) : null,
-                'connection' => $binding === null ? null : $connections->find($binding->connectionId),
-            ];
-        }
+    public function indexDataAction(): void
+    {
+        $this->json($this->domainList()->fetchData());
+    }
 
-        $leftBehind = [];
+    public function connectionsAction(): void
+    {
+        $this->view->assign('list', $this->connectionList());
+    }
 
-        foreach ($bindings as $binding) {
-            if ($domains->find($binding->domainId) === null) {
-                $leftBehind[] = [
-                    'binding' => $binding,
-                    'connection' => $connections->find($binding->connectionId),
-                ];
-            }
-        }
-
-        $this->view->assign('connections', $connections->all());
-        $this->view->assign('domains', $domainRows);
-        $this->view->assign('leftBehind', $leftBehind);
+    public function connectionsDataAction(): void
+    {
+        $this->json($this->connectionList()->fetchData());
     }
 
     public function connectionAction(): void
     {
+        $this->subPage(self::lmsg('addConnectionTitle'), 'connections');
+
         $form = new pm_Form_Simple();
         $form->addElement('text', 'label', [
-            'label' => 'Connection label',
+            'label' => self::lmsg('fieldLabel'),
             'required' => true,
             'validators' => [['NotEmpty', true]],
         ]);
         $form->addElement('password', 'api_token', [
-            'label' => 'Cloudflare API token',
+            'label' => self::lmsg('fieldApiToken'),
             'required' => true,
             'validators' => [['NotEmpty', true]],
         ]);
-        $form->addElement('description', 'token_hint', [
-            'description' => 'The token needs Zone:Read, Zone:Edit, DNS:Read, and DNS:Edit permissions.',
-            'escape' => false,
-            'tag' => '',
-        ]);
         $form->addElement('text', 'account_id', [
-            'label' => 'Cloudflare account ID (optional)',
-        ]);
-        $form->addElement('description', 'account_hint', [
-            'description' => 'If the token sees exactly one account, the account is selected automatically.',
-            'escape' => false,
-            'tag' => '',
+            'label' => self::lmsg('fieldAccountId'),
+            'description' => self::lmsg('fieldAccountIdHint'),
         ]);
         $form->addControlButtons([
-            'cancelLink' => pm_Context::getBaseUrl(),
+            'cancelLink' => $this->actionUrl('connections'),
         ]);
 
         if ($this->isPost() && $form->isValid($this->post())) {
@@ -109,8 +93,8 @@ final class IndexController extends pm_Controller_Action
                     $this->formString($form, 'api_token'),
                     $this->formNullableString($form, 'account_id'),
                 );
-                pm_View_Status::addInfo(sprintf('Connection "%s" was verified and saved.', $connection->label));
-                $this->json(['redirect' => pm_Context::getBaseUrl()]);
+                pm_View_Status::addInfo(self::lmsg('connectionSaved', ['label' => $connection->label]));
+                $this->json(['redirect' => $this->actionUrl('connections')]);
             } catch (Throwable $exception) {
                 pm_View_Status::addError($exception->getMessage());
             }
@@ -121,43 +105,27 @@ final class IndexController extends pm_Controller_Action
 
     public function bindAction(): void
     {
+        $this->subPage(self::lmsg('bindTitle'));
+
         $actor = $this->actor();
-        $connections = PleskServices::connections()->listOwnedBy($actor->clientId);
-        $bindings = PleskServices::bindings()->listByManagedBy($actor->clientId);
-        $domains = PleskServices::domains()->listHostedBy($actor->clientId);
-        $domainOptions = [];
-
-        foreach ($domains as $domain) {
-            if (!$domain->dnsEnabled || $bindings->findByDomainId($domain->id) !== null) {
-                continue;
-            }
-
-            $domainOptions[$domain->id->value] = $domain->name->value;
-        }
-
-        $connectionOptions = [];
-
-        foreach ($connections as $connection) {
-            $connectionOptions[$connection->id->value] = $connection->label;
-        }
-
+        [$domainOptions, $connectionOptions] = $this->bindOptions($actor);
         $form = null;
         $hasOptions = $domainOptions !== [] && $connectionOptions !== [];
 
         if ($hasOptions) {
             $form = new pm_Form_Simple();
             $form->addElement('select', 'domain_id', [
-                'label' => 'Domain',
+                'label' => self::lmsg('fieldDomain'),
                 'multiOptions' => $domainOptions,
                 'required' => true,
             ]);
             $form->addElement('select', 'connection_id', [
-                'label' => 'DNS provider connection',
+                'label' => self::lmsg('fieldConnection'),
                 'multiOptions' => $connectionOptions,
                 'required' => true,
             ]);
             $form->addElement('checkbox', 'proxy_web_records', [
-                'label' => 'Proxy A/AAAA/CNAME records through Cloudflare',
+                'label' => self::lmsg('fieldProxy'),
             ]);
             $form->addControlButtons([
                 'cancelLink' => pm_Context::getBaseUrl(),
@@ -176,9 +144,9 @@ final class IndexController extends pm_Controller_Action
                     $binding = PleskServices::syncBinding()->syncAsActor($actor, $domainId);
 
                     if ($binding->status === BindingStatus::Error) {
-                        pm_View_Status::addError($binding->lastError ?? 'The domain was bound, but the first sync failed.');
+                        pm_View_Status::addError($binding->lastError ?? self::lmsg('bindFirstSyncFailed'));
                     } else {
-                        pm_View_Status::addInfo('The domain was bound and its DNS zone was synchronized.');
+                        pm_View_Status::addInfo(self::lmsg('bindDone'));
                     }
 
                     $this->json(['redirect' => pm_Context::getBaseUrl()]);
@@ -194,33 +162,21 @@ final class IndexController extends pm_Controller_Action
 
     public function importAction(): void
     {
+        $this->subPage(self::lmsg('importTitle'));
+
         $actor = $this->actor();
-        $connections = PleskServices::connections()->listOwnedBy($actor->clientId);
-        $bindings = PleskServices::bindings()->listByManagedBy($actor->clientId);
-        $domainOptions = [];
-
-        foreach (PleskServices::domains()->listHostedBy($actor->clientId) as $domain) {
-            if ($domain->dnsEnabled && $bindings->findByDomainId($domain->id) === null) {
-                $domainOptions[$domain->id->value] = $domain->name->value;
-            }
-        }
-
-        $connectionOptions = [];
-
-        foreach ($connections as $connection) {
-            $connectionOptions[$connection->id->value] = $connection->label;
-        }
+        [$domainOptions, $connectionOptions] = $this->bindOptions($actor);
 
         $this->view->assign('hasOptions', $domainOptions !== [] && $connectionOptions !== []);
         $this->view->assign('form', null);
         $this->view->assign('plan', null);
-        $this->view->assign('domainName', null);
+        $this->view->assign('list', null);
 
         if ($domainOptions === [] || $connectionOptions === []) {
             return;
         }
 
-        $importUrl = pm_Context::getBaseUrl() . 'index.php/index/import';
+        $importUrl = $this->actionUrl('import');
         $domainParam = $this->_getParam('domain_id');
         $connectionParam = $this->_getParam('connection_id');
         $selected = !$this->isPost()
@@ -236,26 +192,26 @@ final class IndexController extends pm_Controller_Action
             $form->addElement('hidden', 'proxy_web_records', ['value' => $this->_getParam('proxy') === '1' ? '1' : '0']);
             $form->addElement('hidden', 'confirmed', ['value' => '1']);
             $form->addControlButtons([
-                'sendTitle' => 'Import and bind',
+                'sendTitle' => self::lmsg('importConfirmButton'),
                 'cancelLink' => $importUrl,
             ]);
         } else {
             // Step 1: choose the domain and the connection that has its zone.
             $form->addElement('select', 'domain_id', [
-                'label' => 'Domain',
+                'label' => self::lmsg('fieldDomain'),
                 'multiOptions' => $domainOptions,
                 'required' => true,
             ]);
             $form->addElement('select', 'connection_id', [
-                'label' => 'DNS provider connection',
+                'label' => self::lmsg('fieldConnection'),
                 'multiOptions' => $connectionOptions,
                 'required' => true,
             ]);
             $form->addElement('checkbox', 'proxy_web_records', [
-                'label' => 'Proxy A/AAAA/CNAME records through Cloudflare',
+                'label' => self::lmsg('fieldProxy'),
             ]);
             $form->addControlButtons([
-                'sendTitle' => 'Preview import',
+                'sendTitle' => self::lmsg('importPreviewButton'),
                 'cancelLink' => pm_Context::getBaseUrl(),
             ]);
         }
@@ -289,10 +245,7 @@ final class IndexController extends pm_Controller_Action
                 return;
             }
 
-            pm_View_Status::addInfo(
-                'The import was started. Its progress and result are shown in the task list of the panel; '
-                . 'the domain is bound when the import has finished.',
-            );
+            pm_View_Status::addInfo(self::lmsg('importStarted'));
             $this->json(['redirect' => pm_Context::getBaseUrl()]);
 
             return;
@@ -303,13 +256,15 @@ final class IndexController extends pm_Controller_Action
         }
 
         try {
-            $this->view->assign('plan', PleskServices::importZone()->plan(
+            $plan = PleskServices::importZone()->plan(
                 $actor,
                 DomainId::fromInt((int) $domainParam),
                 ConnectionId::fromString($connectionParam),
                 $this->_getParam('proxy') === '1',
-            ));
-            $this->view->assign('domainName', $domainOptions[$domainParam]);
+            );
+            $this->view->assign('plan', $plan);
+            $this->view->assign('list', $this->importPlanList($plan));
+            $this->view->assign('pageTitle', self::lmsg('importPreviewTitle', ['domain' => $domainOptions[$domainParam]]));
         } catch (Throwable $exception) {
             pm_View_Status::addError($exception->getMessage());
             $this->view->assign('form', null);
@@ -324,7 +279,7 @@ final class IndexController extends pm_Controller_Action
         $binding = PleskServices::bindings()->findByDomainId($domainId);
 
         if ($domain === null) {
-            throw new pm_Exception('Domain not found');
+            throw new pm_Exception(self::lmsg('domainNotFound'));
         }
 
         $hosted = $domain->hostingProviderClientId->equals($actor->clientId);
@@ -333,8 +288,10 @@ final class IndexController extends pm_Controller_Action
         // The page is for the domain's hosting provider, and for an account
         // that still has a binding on a domain it no longer hosts.
         if (!$hosted && !$ownsBinding) {
-            throw new pm_Exception('Domain not found');
+            throw new pm_Exception(self::lmsg('domainNotFound'));
         }
+
+        $this->subPage($domain->name->value);
 
         // A binding of the previous hosting provider is not this account's to
         // see. It is replaced when this account binds the domain.
@@ -346,35 +303,35 @@ final class IndexController extends pm_Controller_Action
 
         $syncForm = new pm_Form_Simple();
         $syncForm->setAttrib('id', 'dns-providers-sync-form');
-        $syncForm->setAction(pm_Context::getBaseUrl() . 'index.php/index/sync');
+        $syncForm->setAction($this->actionUrl('sync'));
         $syncForm->addElement('hidden', 'domain_id', ['value' => (string) $domainId->value]);
         $syncForm->addControlButtons([
-            'sendTitle' => 'Sync now',
+            'sendTitle' => self::lmsg('syncButton'),
             'cancelHidden' => true,
         ]);
 
         $unbindForm = new pm_Form_Simple();
         $unbindForm->setAttrib('id', 'dns-providers-unbind-form');
-        $unbindForm->setAction(pm_Context::getBaseUrl() . 'index.php/index/unbind');
+        $unbindForm->setAction($this->actionUrl('unbind'));
         $unbindForm->addElement('hidden', 'domain_id', ['value' => (string) $domainId->value]);
         $unbindForm->addElement('checkbox', 'delete_provider_zone', [
-            'label' => 'Also delete the zone at the provider. This cannot be undone.',
+            'label' => self::lmsg('fieldDeleteZone'),
         ]);
         $unbindForm->addControlButtons([
-            'sendTitle' => 'Unbind',
+            'sendTitle' => self::lmsg('unbindButton'),
             'cancelHidden' => true,
         ]);
 
         $proxyForm = new pm_Form_Simple();
         $proxyForm->setAttrib('id', 'dns-providers-proxy-form');
-        $proxyForm->setAction(pm_Context::getBaseUrl() . 'index.php/index/proxy');
+        $proxyForm->setAction($this->actionUrl('proxy'));
         $proxyForm->addElement('hidden', 'domain_id', ['value' => (string) $domainId->value]);
         $proxyForm->addElement('checkbox', 'proxy_web_records', [
-            'label' => 'Proxy A/AAAA/CNAME records through Cloudflare',
+            'label' => self::lmsg('fieldProxy'),
             'value' => $binding?->proxyWebRecords === true ? '1' : '0',
         ]);
         $proxyForm->addControlButtons([
-            'sendTitle' => 'Save proxy setting',
+            'sendTitle' => self::lmsg('proxyButton'),
             'cancelHidden' => true,
         ]);
 
@@ -393,6 +350,7 @@ final class IndexController extends pm_Controller_Action
 
         $this->view->assign('domain', $domain);
         $this->view->assign('binding', $binding);
+        $this->view->assign('bindingStatus', $binding === null ? '' : $this->statusLabel($hosted ? $binding->status : BindingStatus::Orphaned));
         $this->view->assign('hosted', $hosted);
         $this->view->assign('replacesPreviousBinding', $replacesPreviousBinding);
         $this->view->assign(
@@ -401,10 +359,24 @@ final class IndexController extends pm_Controller_Action
         );
         $this->view->assign('connection', $connection);
         $this->view->assign('providerZone', $providerZone);
-        $this->view->assign('syncRuns', PleskServices::syncRuns()->listByDomain($domainId));
+        $this->view->assign('runList', $binding !== null && $hosted ? $this->syncRunList($domainId) : null);
         $this->view->assign('syncForm', $syncForm);
         $this->view->assign('unbindForm', $unbindForm);
         $this->view->assign('proxyForm', $proxyForm);
+    }
+
+    public function domainDataAction(): void
+    {
+        $actor = $this->actor();
+        $domainId = $this->domainIdFromRequest();
+        $binding = PleskServices::bindings()->findByDomainId($domainId);
+
+        // The history belongs to the account that manages the binding.
+        if ($binding === null || !$binding->managedByClientId->equals($actor->clientId)) {
+            throw new pm_Exception(self::lmsg('domainNotFound'));
+        }
+
+        $this->json($this->syncRunList($domainId)->fetchData());
     }
 
     public function syncAction(): void
@@ -415,7 +387,7 @@ final class IndexController extends pm_Controller_Action
         $form->addElement('hidden', 'domain_id', ['required' => true]);
 
         if (!$form->isValid($this->post())) {
-            throw new pm_Exception('Invalid request');
+            throw new pm_Exception(self::lmsg('invalidRequest'));
         }
 
         $domainId = DomainId::fromInt($this->formInt($form, 'domain_id'));
@@ -424,15 +396,15 @@ final class IndexController extends pm_Controller_Action
             $binding = PleskServices::syncBinding()->syncAsActor($this->actor(), $domainId);
 
             if ($binding->status === BindingStatus::Error) {
-                pm_View_Status::addError($binding->lastError ?? 'The synchronization failed.');
+                pm_View_Status::addError($binding->lastError ?? self::lmsg('syncFailed'));
             } else {
-                pm_View_Status::addInfo('The synchronization completed.');
+                pm_View_Status::addInfo(self::lmsg('syncDone'));
             }
         } catch (Throwable $exception) {
             pm_View_Status::addError($exception->getMessage());
         }
 
-        $this->json(['redirect' => pm_Context::getBaseUrl() . 'index.php/index/domain?id=' . $domainId->value]);
+        $this->json(['redirect' => $this->domainUrl($domainId)]);
     }
 
     public function proxyAction(): void
@@ -444,7 +416,7 @@ final class IndexController extends pm_Controller_Action
         $form->addElement('checkbox', 'proxy_web_records');
 
         if (!$form->isValid($this->post())) {
-            throw new pm_Exception('Invalid request');
+            throw new pm_Exception(self::lmsg('invalidRequest'));
         }
 
         $domainId = DomainId::fromInt($this->formInt($form, 'domain_id'));
@@ -458,15 +430,15 @@ final class IndexController extends pm_Controller_Action
             $binding = PleskServices::syncBinding()->syncAsActor($this->actor(), $domainId);
 
             if ($binding->status === BindingStatus::Error) {
-                pm_View_Status::addError($binding->lastError ?? 'The proxy setting was saved, but synchronization failed.');
+                pm_View_Status::addError($binding->lastError ?? self::lmsg('proxySavedSyncFailed'));
             } else {
-                pm_View_Status::addInfo('The proxy setting was saved and synchronized.');
+                pm_View_Status::addInfo(self::lmsg('proxySaved'));
             }
         } catch (Throwable $exception) {
             pm_View_Status::addError($exception->getMessage());
         }
 
-        $this->json(['redirect' => pm_Context::getBaseUrl() . 'index.php/index/domain?id=' . $domainId->value]);
+        $this->json(['redirect' => $this->domainUrl($domainId)]);
     }
 
     public function unbindAction(): void
@@ -478,7 +450,7 @@ final class IndexController extends pm_Controller_Action
         $form->addElement('checkbox', 'delete_provider_zone');
 
         if (!$form->isValid($this->post())) {
-            throw new pm_Exception('Invalid request');
+            throw new pm_Exception(self::lmsg('invalidRequest'));
         }
 
         $domainId = DomainId::fromInt($this->formInt($form, 'domain_id'));
@@ -486,12 +458,10 @@ final class IndexController extends pm_Controller_Action
 
         try {
             PleskServices::unbindDomain()->unbind($this->actor(), $domainId, $deleteZone);
-            pm_View_Status::addInfo($deleteZone
-                ? 'The domain was unbound and its provider zone was deleted.'
-                : 'The domain was unbound. The provider zone was kept.');
+            pm_View_Status::addInfo(self::lmsg($deleteZone ? 'unboundZoneDeleted' : 'unboundZoneKept'));
         } catch (Throwable $exception) {
             pm_View_Status::addError($exception->getMessage());
-            $this->json(['redirect' => pm_Context::getBaseUrl() . 'index.php/index/domain?id=' . $domainId->value]);
+            $this->json(['redirect' => $this->domainUrl($domainId)]);
 
             return;
         }
@@ -501,18 +471,20 @@ final class IndexController extends pm_Controller_Action
 
     public function removeConnectionAction(): void
     {
+        $this->subPage(self::lmsg('removeConnectionTitle'), 'connections');
+
         $actor = $this->actor();
         $idParam = $this->isPost() ? $this->postValue('connection_id') : $this->_getParam('id');
 
         if (!is_string($idParam) || preg_match('/^[a-f0-9]{32}$/', $idParam) !== 1) {
-            throw new pm_Exception('Connection not found');
+            throw new pm_Exception(self::lmsg('connectionNotFound'));
         }
 
         $connectionId = ConnectionId::fromString($idParam);
         $connection = PleskServices::connections()->listOwnedBy($actor->clientId)->find($connectionId);
 
         if ($connection === null) {
-            throw new pm_Exception('Connection not found');
+            throw new pm_Exception(self::lmsg('connectionNotFound'));
         }
 
         $blocking = PleskServices::removeConnection()->blockingBindings($actor, $connectionId);
@@ -522,19 +494,19 @@ final class IndexController extends pm_Controller_Action
             $form = new pm_Form_Simple();
             $form->addElement('hidden', 'connection_id', ['value' => $connectionId->value, 'required' => true]);
             $form->addControlButtons([
-                'sendTitle' => 'Remove connection',
-                'cancelLink' => pm_Context::getBaseUrl(),
+                'sendTitle' => self::lmsg('removeConnectionButton'),
+                'cancelLink' => $this->actionUrl('connections'),
             ]);
 
             if ($this->isPost() && $form->isValid($this->post())) {
                 try {
                     PleskServices::removeConnection()->remove($actor, $connectionId);
-                    pm_View_Status::addInfo(sprintf('Connection "%s" and its stored credentials were removed.', $connection->label));
+                    pm_View_Status::addInfo(self::lmsg('connectionRemoved', ['label' => $connection->label]));
                 } catch (Throwable $exception) {
                     pm_View_Status::addError($exception->getMessage());
                 }
 
-                $this->json(['redirect' => pm_Context::getBaseUrl()]);
+                $this->json(['redirect' => $this->actionUrl('connections')]);
 
                 return;
             }
@@ -543,6 +515,302 @@ final class IndexController extends pm_Controller_Action
         $this->view->assign('connection', $connection);
         $this->view->assign('blocking', $blocking);
         $this->view->assign('form', $form);
+    }
+
+    /**
+     * Domains hosted by this account, followed by bindings this account still
+     * has on domains it no longer hosts.
+     */
+    private function domainList(): pm_View_List_Simple
+    {
+        $actor = $this->actor();
+        $connections = PleskServices::connections()->listOwnedBy($actor->clientId);
+        $bindings = PleskServices::bindings()->listByManagedBy($actor->clientId);
+        $domains = PleskServices::domains()->listHostedBy($actor->clientId);
+        $failures = $this->creationFailures($actor);
+        $imports = $this->importTasks($actor);
+        $rows = [];
+
+        foreach ($domains as $domain) {
+            $binding = $bindings->findByDomainId($domain->id);
+            $import = $binding === null ? ($imports[$domain->id->value] ?? null) : null;
+            $failure = $binding === null ? ($failures[$domain->name->value] ?? null) : null;
+            [$status, $error] = match (true) {
+                $binding !== null => [$this->statusLabel($binding->status), $binding->lastError ?? ''],
+                $import !== null && $import['running'] => [self::lmsg('importRunning', ['progress' => $import['progress']]), ''],
+                $import !== null => [self::lmsg('importFailed'), $import['message']],
+                $failure !== null => [self::lmsg('setupFailed'), $failure->error ?? ''],
+                default => ['', ''],
+            };
+
+            $rows[] = [
+                'domain' => $domain->name->value,
+                'actions' => $this->domainLink($domain->id),
+                'dns' => self::lmsg($domain->dnsEnabled ? 'enabled' : 'disabled'),
+                'connection' => $binding === null
+                    ? self::lmsg('notBound')
+                    : $this->connectionLabel($binding, $connections->find($binding->connectionId)?->label),
+                'status' => $status,
+                'error' => $error,
+            ];
+        }
+
+        foreach ($bindings as $binding) {
+            if ($domains->find($binding->domainId) !== null) {
+                continue;
+            }
+
+            $rows[] = [
+                'domain' => $binding->zoneName->value,
+                'actions' => $this->domainLink($binding->domainId),
+                'dns' => '',
+                'connection' => $this->connectionLabel($binding, $connections->find($binding->connectionId)?->label),
+                'status' => self::lmsg('noLongerHosted'),
+                'error' => '',
+            ];
+        }
+
+        $list = $this->newList($rows, [
+            // Plain text, so that sorting and searching work on the name.
+            'domain' => ['title' => self::lmsg('columnDomain'), 'searchable' => true],
+            'dns' => ['title' => self::lmsg('columnPleskDns')],
+            'connection' => ['title' => self::lmsg('columnConnection')],
+            'status' => ['title' => self::lmsg('columnSyncStatus')],
+            'error' => ['title' => self::lmsg('columnLastError'), 'sortable' => false],
+            'actions' => ['title' => self::lmsg('columnActions'), 'noEscape' => true, 'sortable' => false],
+        ], 'index-data', 'domain');
+        $list->setTools([
+            [
+                'title' => self::lmsg('toolBind'),
+                'description' => self::lmsg('toolBindHint'),
+                'class' => 'sb-add-new',
+                'link' => $this->actionUrl('bind'),
+            ],
+            [
+                'title' => self::lmsg('toolImport'),
+                'description' => self::lmsg('toolImportHint'),
+                'class' => 'sb-import',
+                'link' => $this->actionUrl('import'),
+            ],
+        ]);
+
+        return $list;
+    }
+
+    private function connectionList(): pm_View_List_Simple
+    {
+        $rows = [];
+
+        foreach (PleskServices::connections()->listOwnedBy($this->actor()->clientId) as $connection) {
+            $rows[] = [
+                'label' => $connection->label,
+                'provider' => $connection->providerId->value,
+                'account' => $connection->externalAccountId->value ?? '',
+                'status' => $connection->status->value,
+                'actions' => sprintf(
+                    '<a href="%s">%s</a>',
+                    $this->escape($this->actionUrl('remove-connection') . '?id=' . $connection->id->value),
+                    $this->escape(self::lmsg('remove')),
+                ),
+            ];
+        }
+
+        $list = $this->newList($rows, [
+            'label' => ['title' => self::lmsg('columnLabel'), 'searchable' => true],
+            'provider' => ['title' => self::lmsg('columnProvider')],
+            'account' => ['title' => self::lmsg('columnAccount')],
+            'status' => ['title' => self::lmsg('columnStatus')],
+            'actions' => ['title' => self::lmsg('columnActions'), 'noEscape' => true, 'sortable' => false],
+        ], 'connections-data', 'label');
+        $list->setTools([
+            [
+                'title' => self::lmsg('toolAddConnection'),
+                'description' => self::lmsg('toolAddConnectionHint'),
+                'class' => 'sb-add-new',
+                'link' => $this->actionUrl('connection'),
+            ],
+        ]);
+
+        return $list;
+    }
+
+    private function syncRunList(DomainId $domainId): pm_View_List_Simple
+    {
+        $rows = [];
+
+        foreach (PleskServices::syncRuns()->listByDomain($domainId) as $run) {
+            $rows[] = [
+                'started' => $run->startedAt->format(self::DATE_FORMAT),
+                'trigger' => $run->trigger,
+                'status' => $run->status,
+                'created' => (string) $run->created,
+                'updated' => (string) $run->updated,
+                'deleted' => (string) $run->deleted,
+                'unchanged' => (string) $run->unchanged,
+                'failures' => (string) $run->failures,
+                'error' => $run->error ?? '',
+            ];
+        }
+
+        $columns = [];
+
+        foreach (['started', 'trigger', 'status', 'created', 'updated', 'deleted', 'unchanged', 'failures', 'error'] as $column) {
+            // The rows come newest first; that order is the useful one.
+            $columns[$column] = ['title' => self::lmsg('run' . ucfirst($column)), 'sortable' => false];
+        }
+
+        return $this->newList($rows, $columns, 'domain-data?id=' . $domainId->value, null);
+    }
+
+    /**
+     * Everything an import does, as one table.
+     */
+    private function importPlanList(ZoneImportPlan $plan): pm_View_List_Simple
+    {
+        $describe = static fn (Record $record): string => $record->type()->value . ' ' . $record->name->value;
+        $ttl = fn (Record $record): string => $record->ttl->isAuto()
+            ? self::lmsg('ttlAuto')
+            : (string) $record->ttl->secondsOr(0);
+        $rows = [];
+
+        foreach ($plan->toAdd as $record) {
+            $rows[] = ['change' => self::lmsg('importChangeAdd'), 'record' => $describe($record), 'ttl' => $ttl($record), 'note' => ''];
+        }
+
+        foreach ($plan->toRemove as $record) {
+            $rows[] = [
+                'change' => self::lmsg('importChangeRemove'),
+                'record' => $describe($record),
+                'ttl' => $ttl($record),
+                'note' => self::lmsg('importNoteRemove'),
+            ];
+        }
+
+        foreach ($plan->providerChanges as $record) {
+            $rows[] = [
+                'change' => self::lmsg('importChangeProvider'),
+                'record' => $describe($record),
+                'ttl' => $ttl($record),
+                'note' => self::lmsg('importNoteProvider'),
+            ];
+        }
+
+        foreach ($plan->unsupported as $unsupported) {
+            $rows[] = [
+                'change' => self::lmsg('importChangeSkipped'),
+                'record' => $unsupported->recordType . ' ' . $unsupported->name->value,
+                'ttl' => '',
+                'note' => self::lmsg('importNoteSkipped'),
+            ];
+        }
+
+        // The preview is computed from a provider call; it is not reloaded.
+        return $this->newList($rows, [
+            'change' => ['title' => self::lmsg('importColumnChange'), 'sortable' => false],
+            'record' => ['title' => self::lmsg('importColumnRecord'), 'sortable' => false],
+            'ttl' => ['title' => self::lmsg('importColumnTtl'), 'sortable' => false],
+            'note' => ['title' => self::lmsg('importColumnNote'), 'sortable' => false],
+        ], null, null);
+    }
+
+    /**
+     * @param list<array<string, string>> $rows
+     * @param array<string, array<string, bool|string>> $columns
+     */
+    private function newList(array $rows, array $columns, ?string $dataAction, ?string $sortField): pm_View_List_Simple
+    {
+        // A list without paging prints "NaN items total".
+        $options = ['pageable' => true, 'defaultItemsPerPage' => 100];
+
+        if ($sortField !== null) {
+            $options['defaultSortField'] = $sortField;
+            $options['defaultSortDirection'] = pm_View_List_Simple::SORT_DIR_UP;
+        }
+
+        $view = $this->view;
+
+        if (!$view instanceof Zend_View) {
+            throw new pm_Exception(self::lmsg('invalidRequest'));
+        }
+
+        $list = new pm_View_List_Simple($view, $this->request(), $options);
+        $list->setColumns($columns);
+        $list->setData($rows);
+
+        if ($dataAction !== null) {
+            $list->setDataUrl(['link' => $this->actionUrl($dataAction)]);
+        }
+
+        return $list;
+    }
+
+    /**
+     * Domains that can be bound or imported, and this account's connections.
+     *
+     * @return array{array<int, string>, array<string, string>}
+     */
+    private function bindOptions(Actor $actor): array
+    {
+        $bindings = PleskServices::bindings()->listByManagedBy($actor->clientId);
+        $domainOptions = [];
+
+        foreach (PleskServices::domains()->listHostedBy($actor->clientId) as $domain) {
+            if ($domain->dnsEnabled && $bindings->findByDomainId($domain->id) === null) {
+                $domainOptions[$domain->id->value] = $domain->name->value;
+            }
+        }
+
+        $connectionOptions = [];
+
+        foreach (PleskServices::connections()->listOwnedBy($actor->clientId) as $connection) {
+            $connectionOptions[$connection->id->value] = $connection->label;
+        }
+
+        return [$domainOptions, $connectionOptions];
+    }
+
+    /**
+     * A page below one of the two tabs: its own title and a way back.
+     */
+    private function subPage(string $title, string $parentAction = ''): void
+    {
+        $this->view->assign('pageTitle', $title);
+        $this->view->assign('backTools', [[
+            'title' => self::lmsg('back'),
+            'description' => self::lmsg('backHint'),
+            'class' => 'sb-back',
+            'link' => $parentAction === '' ? pm_Context::getBaseUrl() : $this->actionUrl($parentAction),
+        ]]);
+    }
+
+    private function statusLabel(BindingStatus $status): string
+    {
+        return self::lmsg('status_' . $status->value);
+    }
+
+    private function connectionLabel(DomainBinding $binding, ?string $label): string
+    {
+        return $label ?? $binding->connectionId->value;
+    }
+
+    private function domainLink(DomainId $domainId): string
+    {
+        return sprintf('<a href="%s">%s</a>', $this->escape($this->domainUrl($domainId)), $this->escape(self::lmsg('manage')));
+    }
+
+    private function domainUrl(DomainId $domainId): string
+    {
+        return $this->actionUrl('domain') . '?id=' . $domainId->value;
+    }
+
+    private function actionUrl(string $action): string
+    {
+        return pm_Context::getBaseUrl() . 'index.php/index/' . $action;
+    }
+
+    private function escape(string $value): string
+    {
+        return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
     /**
@@ -565,7 +833,7 @@ final class IndexController extends pm_Controller_Action
             }
 
             if ($this->isUnfinished($existing)) {
-                throw new pm_Exception('An import of this domain is already running.');
+                throw new pm_Exception(self::lmsg('importAlreadyRunning'));
             }
 
             // The result of an earlier import of this domain is replaced.
@@ -646,7 +914,7 @@ final class IndexController extends pm_Controller_Action
     private function actor(): Actor
     {
         if ($this->actor === null) {
-            throw new pm_Exception('Permission denied');
+            throw new pm_Exception(self::lmsg('permissionDenied'));
         }
 
         return $this->actor;
@@ -673,7 +941,7 @@ final class IndexController extends pm_Controller_Action
         $id = $this->_getParam('id');
 
         if (!is_int($id) && !(is_string($id) && preg_match('/^\d+$/', $id) === 1)) {
-            throw new pm_Exception('Domain not found');
+            throw new pm_Exception(self::lmsg('domainNotFound'));
         }
 
         return DomainId::fromInt((int) $id);
@@ -684,7 +952,7 @@ final class IndexController extends pm_Controller_Action
         $request = $this->getRequest();
 
         if (!$request instanceof \Zend_Controller_Request_Http) {
-            throw new pm_Exception('Invalid request');
+            throw new pm_Exception(self::lmsg('invalidRequest'));
         }
 
         return $request;
@@ -715,7 +983,7 @@ final class IndexController extends pm_Controller_Action
     private function assertPost(): void
     {
         if (!$this->isPost()) {
-            throw new pm_Exception('Invalid request');
+            throw new pm_Exception(self::lmsg('invalidRequest'));
         }
     }
 
@@ -724,7 +992,7 @@ final class IndexController extends pm_Controller_Action
         $value = $form->getValue($name);
 
         if (!is_string($value)) {
-            throw new pm_Exception('Invalid form value.');
+            throw new pm_Exception(self::lmsg('invalidFormValue'));
         }
 
         return $value;
@@ -739,7 +1007,7 @@ final class IndexController extends pm_Controller_Action
         }
 
         if (!is_string($value)) {
-            throw new pm_Exception('Invalid form value.');
+            throw new pm_Exception(self::lmsg('invalidFormValue'));
         }
 
         return $value;
@@ -757,7 +1025,7 @@ final class IndexController extends pm_Controller_Action
             return (int) $value;
         }
 
-        throw new pm_Exception('Invalid form value.');
+        throw new pm_Exception(self::lmsg('invalidFormValue'));
     }
 
     private function formChecked(pm_Form_Simple $form, string $name): bool
@@ -768,7 +1036,7 @@ final class IndexController extends pm_Controller_Action
     }
 
     /**
-     * @param array<string, mixed> $payload
+     * @param array<array-key, mixed> $payload
      */
     private function json(array $payload): void
     {

@@ -27,3 +27,5 @@
 * Fix PHP warnings during uninstall caused by the optimized class map.
 * Ship the vendored libraries in a private namespace so they cannot collide
   with Plesk's own copies.
+* Use Plesk's tabs, lists, and form layout for all pages.
+* Move the interface texts into a locale file.

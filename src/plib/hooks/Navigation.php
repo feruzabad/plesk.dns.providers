@@ -22,7 +22,7 @@ final class Modules_DnsProviders_Navigation extends pm_Hook_Navigation
             [
                 'controller' => 'index',
                 'action' => 'index',
-                'label' => Extension::NAME,
+                'label' => pm_Locale::lmsg('title'),
             ],
         ];
     }
