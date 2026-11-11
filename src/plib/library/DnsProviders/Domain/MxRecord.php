@@ -1,0 +1,33 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PleskExt\DnsProviders\Domain;
+
+use Assert\Assertion;
+
+final class MxRecord extends Record
+{
+    public function __construct(
+        RecordName $name,
+        Ttl $ttl,
+        public readonly int $priority,
+        public readonly DomainName $exchange,
+        ?RecordOptions $options = null,
+    ) {
+        Assertion::range($priority, 0, 65535);
+        Assertion::false($exchange->isRoot(), 'An MX exchange cannot be the root.');
+
+        parent::__construct($name, $ttl, $options);
+    }
+
+    public function type(): RecordType
+    {
+        return RecordType::MX;
+    }
+
+    protected function valueFingerprint(): string
+    {
+        return sprintf('%d|%s', $this->priority, $this->exchange->value);
+    }
+}
