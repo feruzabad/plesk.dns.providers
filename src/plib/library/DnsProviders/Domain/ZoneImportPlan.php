@@ -17,8 +17,10 @@ final readonly class ZoneImportPlan
      * @param list<Record> $toAdd provider records to write into the panel zone
      * @param list<Record> $toRemove panel records the provider zone does not have
      * @param list<Record> $providerChanges provider records the first synchronization
-     *                                       will change, because an option such as
-     *                                       proxying is set per zone in the panel
+     *                                       will change, because the provider proxies
+     *                                       only some address records of one name
+     * @param array<string, bool> $proxiedByName the proxy state each host name has at
+     *                                           the provider and keeps after the import
      */
     public function __construct(
         public ProviderZone $providerZone,
@@ -27,6 +29,7 @@ final readonly class ZoneImportPlan
         public array $providerChanges,
         public int $alreadyInPanel,
         public UnsupportedRecordCollection $unsupported,
+        public array $proxiedByName = [],
     ) {
     }
 

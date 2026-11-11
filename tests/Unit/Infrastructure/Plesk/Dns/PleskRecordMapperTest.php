@@ -13,8 +13,10 @@ use PleskExt\DnsProviders\Domain\MxRecord;
 use PleskExt\DnsProviders\Domain\SrvRecord;
 use PleskExt\DnsProviders\Domain\TlsaRecord;
 use PleskExt\DnsProviders\Domain\Ttl;
+use PleskExt\DnsProviders\Domain\ProxyPolicy;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Dns\PleskRecordMapper;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Dns\PleskRecordPayload;
+use PleskExt\DnsProviders\Infrastructure\Plesk\Dns\PleskZonePayload;
 
 final class PleskRecordMapperTest extends TestCase
 {
@@ -87,7 +89,7 @@ final class PleskRecordMapperTest extends TestCase
     {
         $record = $this->mapper->toDomain(
             $this->payload('www.example.com.', 'A', '192.0.2.10'),
-            true,
+            new ProxyPolicy(true),
         );
 
         self::assertInstanceOf(ARecord::class, $record);
@@ -98,10 +100,44 @@ final class PleskRecordMapperTest extends TestCase
     {
         $record = $this->mapper->toDomain(
             $this->payload('example.com.', 'TXT', 'value'),
-            true,
+            new ProxyPolicy(true),
         );
 
         self::assertFalse($record->options->has('proxied'));
+    }
+
+    public function testAZoneDoesNotProxyTheHostsItsMailAndNameServiceUse(): void
+    {
+        $record = static fn (string $host, string $type, string $value, string $opt = ''): array => [
+            'host' => $host, 'displayHost' => $host, 'type' => $type, 'displayValue' => $value,
+            'opt' => $opt, 'value' => $value, 'ttl' => null,
+        ];
+        $zone = PleskZonePayload::fromArray([
+            'name' => 'example.com.',
+            'displayName' => 'example.com.',
+            'rr' => [
+                $record('example.com.', 'MX', 'mail.example.com.', '10'),
+                $record('example.com.', 'NS', 'ns1.example.com.'),
+                $record('mail.example.com.', 'A', '192.0.2.11'),
+                $record('ns1.example.com.', 'A', '192.0.2.12'),
+                $record('www.example.com.', 'A', '192.0.2.10'),
+                $record('shop.example.com.', 'CNAME', 'www.example.com.'),
+            ],
+        ], new ProxyPolicy(true, ['shop.example.com' => false]));
+        $proxied = [];
+
+        foreach ($zone->records as $mapped) {
+            if ($mapped->options->has('proxied')) {
+                $proxied[$mapped->name->value] = $mapped->options->bool('proxied');
+            }
+        }
+
+        self::assertSame([
+            'mail.example.com' => false,
+            'ns1.example.com' => false,
+            'www.example.com' => true,
+            'shop.example.com' => false,
+        ], $proxied);
     }
 
     public function testRejectsMalformedMxPriority(): void

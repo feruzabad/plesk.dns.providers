@@ -58,12 +58,14 @@ final class ImportZoneTest extends TestCase
     private ZoneName $zone;
     private ?DomainBinding $savedBinding = null;
     private int $providerApplies = 0;
+    private InMemoryRecordProxy $recordProxy;
 
     /** @var list<int> */
     private array $deletedBindings = [];
 
     protected function setUp(): void
     {
+        $this->recordProxy = new InMemoryRecordProxy();
         $this->zone = ZoneName::fromString('example.com');
     }
 
@@ -130,7 +132,7 @@ final class ImportZoneTest extends TestCase
         self::assertSame(300, $panel->load($this->zone)->records->all()[0]->ttl->seconds);
     }
 
-    public function testReportsProviderRecordsWhoseProxyStateWillChange(): void
+    public function testEveryHostKeepsTheProxyStateItHasAtTheProvider(): void
     {
         $panel = new InMemoryPanelZone();
         $provider = [
@@ -140,12 +142,29 @@ final class ImportZoneTest extends TestCase
         $import = $this->importZone($panel, $provider);
 
         $plan = $import->plan($this->admin(), DomainId::fromInt(10), $this->connectionId(), false);
-        self::assertSame(['www.example.com'], $this->names($plan->providerChanges), 'Announced before anything is copied.');
+        self::assertSame([], $plan->providerChanges, 'A proxied record is not a difference.');
 
         $result = $import->import($this->admin(), DomainId::fromInt(10), $this->connectionId(), false);
 
-        self::assertTrue($result->isBound(), 'A proxy difference is announced, not a reason to refuse.');
-        self::assertSame(['www.example.com'], $this->names($result->remaining->providerChanges));
+        self::assertTrue($result->isBound());
+        self::assertSame([], $result->remaining->providerChanges);
+        self::assertSame(
+            ['www.example.com' => true, 'mail.example.com' => false],
+            $this->recordProxy->stored[1] ?? null,
+            'The states are stored with the binding before the first synchronization.',
+        );
+    }
+
+    public function testTheChosenDefaultDoesNotChangeImportedHosts(): void
+    {
+        $panel = new InMemoryPanelZone();
+        $provider = [RecordFactory::a('mail.example.com', '192.0.2.11', null, false)];
+
+        $result = $this->importZone($panel, $provider)->import($this->admin(), DomainId::fromInt(10), $this->connectionId(), true);
+
+        self::assertTrue($result->isBound());
+        self::assertSame(['mail.example.com' => false], $this->recordProxy->stored[1] ?? null);
+        self::assertTrue($this->currentBinding()?->proxyWebRecords);
     }
 
     public function testPlanWritesNothingAndListsUnsupportedProviderRecords(): void
@@ -341,7 +360,9 @@ final class ImportZoneTest extends TestCase
                 $authorization,
                 $lock,
                 self::createStub(SyncRunRepository::class),
+                $this->recordProxy,
             ),
+            $this->recordProxy,
         );
     }
 

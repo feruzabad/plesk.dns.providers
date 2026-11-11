@@ -10,6 +10,7 @@ final readonly class DatabaseSchema
 {
     private const TABLES = [
         'dns_providers_sync_runs',
+        'dns_providers_record_proxy',
         'dns_providers_pending_bindings',
         'dns_providers_bindings',
         'dns_providers_credentials',
@@ -132,6 +133,14 @@ CREATE TABLE IF NOT EXISTS dns_providers_sync_runs (
     PRIMARY KEY (id),
     KEY binding_id (binding_id),
     KEY domain_id (domain_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+SQL,
+            <<<'SQL'
+CREATE TABLE IF NOT EXISTS dns_providers_record_proxy (
+    binding_id INT UNSIGNED NOT NULL,
+    record_name VARCHAR(255) NOT NULL,
+    proxied TINYINT(1) NOT NULL,
+    PRIMARY KEY (binding_id, record_name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 SQL,
         ];

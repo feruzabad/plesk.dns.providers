@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PleskExt\DnsProviders\Tests\Unit\Application;
 
+use PleskExt\DnsProviders\Domain\ProxyPolicy;
 use PleskExt\DnsProviders\Domain\Record;
 use PleskExt\DnsProviders\Domain\RecordSet;
 use PleskExt\DnsProviders\Domain\Zone;
@@ -13,7 +14,7 @@ use PleskExt\DnsProviders\Port\DnsZoneWriter;
 use PleskExt\DnsProviders\Port\Exception\ZoneWriteFailed;
 
 /**
- * A panel zone that, like Plesk, has no per-record options and may refuse a
+ * A panel zone that, like Plesk, stores no proxy state itself and may refuse a
  * record.
  */
 final class InMemoryPanelZone implements DnsZoneRepository, DnsZoneWriter
@@ -23,6 +24,9 @@ final class InMemoryPanelZone implements DnsZoneRepository, DnsZoneWriter
 
     /** @var list<string> */
     public array $log = [];
+
+    /** @var list<string> host names mail or name service depends on */
+    public array $serviceHosts = [];
 
     /** @var list<string> record names the panel refuses to add */
     public array $rejectedNames = [];
@@ -34,10 +38,12 @@ final class InMemoryPanelZone implements DnsZoneRepository, DnsZoneWriter
         }
     }
 
-    public function load(ZoneName $name, bool $proxyWebRecords = false): Zone
+    public function load(ZoneName $name, ?ProxyPolicy $proxy = null): Zone
     {
+        $proxy = ($proxy ?? new ProxyPolicy())->protecting(...$this->serviceHosts);
+
         return new Zone($name, RecordSet::fromIterable(array_map(
-            static fn (Record $record): Record => RecordFactory::withProxy($record, $proxyWebRecords),
+            static fn (Record $record): Record => RecordFactory::withProxy($record, $proxy->isProxied($record->name)),
             array_values($this->records),
         )));
     }

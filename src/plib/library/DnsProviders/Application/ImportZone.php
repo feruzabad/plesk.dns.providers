@@ -12,6 +12,7 @@ use PleskExt\DnsProviders\Domain\BindingMode;
 use PleskExt\DnsProviders\Domain\ConnectionId;
 use PleskExt\DnsProviders\Domain\DomainId;
 use PleskExt\DnsProviders\Domain\PleskDomain;
+use PleskExt\DnsProviders\Domain\ProxyPolicy;
 use PleskExt\DnsProviders\Domain\Record;
 use PleskExt\DnsProviders\Domain\RecordFailure;
 use PleskExt\DnsProviders\Domain\RecordSetDiff;
@@ -26,6 +27,7 @@ use PleskExt\DnsProviders\Port\DnsZoneWriter;
 use PleskExt\DnsProviders\Port\DomainRepository;
 use PleskExt\DnsProviders\Port\Exception\ZoneWriteFailed;
 use PleskExt\DnsProviders\Port\ProviderClient;
+use PleskExt\DnsProviders\Port\RecordProxyRepository;
 
 /**
  * Takes over a zone that already exists at the provider.
@@ -51,6 +53,7 @@ final readonly class ImportZone
         private BindingAuthorization $authorization,
         private BindDomain $bindDomain,
         private SyncBinding $syncBinding,
+        private RecordProxyRepository $recordProxy,
     ) {
     }
 
@@ -111,7 +114,13 @@ final readonly class ImportZone
             return new ZoneImportResult(null, $remaining, $failures, $added, $removed);
         }
 
-        $this->bindDomain->bind($actor, $domainId, $connectionId, $proxyWebRecords, BindingMode::Import);
+        $binding = $this->bindDomain->bind($actor, $domainId, $connectionId, $proxyWebRecords, BindingMode::Import);
+
+        if ($binding->id !== null) {
+            // Every host keeps the proxy state it has at the provider.
+            $this->recordProxy->replace($binding->id, $remaining->proxiedByName);
+        }
+
         $binding = $this->syncBinding->syncAsActor($actor, $domainId, 'import');
 
         return new ZoneImportResult($binding, $remaining, $failures, $added, $removed);
@@ -178,7 +187,18 @@ final readonly class ImportZone
 
         $snapshot = $client->snapshot($providerZone);
         $atProvider = $snapshot->records->withoutApexNameservers($domain->name);
-        $inPanel = $this->dnsZones->load($domain->name, $proxyWebRecords)->records
+        $proxiedByName = [];
+
+        foreach ($atProvider as $record) {
+            if ($record->type()->isProxyable()) {
+                $proxiedByName[$record->name->value] = $record->options->boolOr(self::PROXY_OPTION, false);
+            }
+        }
+
+        // The panel zone is read with the provider's own proxy states, so a
+        // proxied record is not a difference. The chosen setting is only the
+        // default for records added later.
+        $inPanel = $this->dnsZones->load($domain->name, new ProxyPolicy($proxyWebRecords, $proxiedByName))->records
             ->withoutApexNameservers($domain->name);
         $diff = RecordSetDiff::between($atProvider, $inPanel);
         $toAdd = $diff->toCreate;
@@ -190,8 +210,9 @@ final readonly class ImportZone
             $panelRecord = $panelRecords[$record->identityKey()];
 
             if ($panelRecord->ttl->equals($record->ttl)) {
-                // Only an option differs. The panel has no per-record options,
-                // so the provider record changes on the first synchronization.
+                // Only an option differs: the provider proxies one address
+                // record of this name and not another. A name has one proxy
+                // state here, so the first synchronization aligns them.
                 $providerChanges[] = $panelRecord;
                 continue;
             }
@@ -203,17 +224,6 @@ final readonly class ImportZone
 
         $alreadyInPanel = $diff->unchanged + count($providerChanges);
 
-        // A record that is still to be copied arrives in the panel with the
-        // zone-wide setting too, so announce its change before it happens.
-        foreach ($toAdd as $record) {
-            if (
-                $record->type()->isProxyable()
-                && $record->options->boolOr(self::PROXY_OPTION, false) !== $proxyWebRecords
-            ) {
-                $providerChanges[] = $record;
-            }
-        }
-
         return new ZoneImportPlan(
             $providerZone,
             $toAdd,
@@ -221,6 +231,7 @@ final readonly class ImportZone
             $providerChanges,
             $alreadyInPanel,
             $snapshot->unsupported,
+            $proxiedByName,
         );
     }
 

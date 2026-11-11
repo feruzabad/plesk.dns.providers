@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PleskExt\DnsProviders\Infrastructure\Plesk\Dns;
 
 use InvalidArgumentException;
+use PleskExt\DnsProviders\Domain\ProxyPolicy;
 use PleskExt\DnsProviders\Domain\Record;
 use PleskExt\DnsProviders\Domain\RecordName;
 use PleskExt\DnsProviders\Domain\RecordSet;
@@ -25,21 +26,23 @@ final readonly class PleskZonePayload
     /**
      * @param array<array-key, mixed> $payload
      */
-    public static function fromArray(array $payload, bool $proxyWebRecords = false): self
+    public static function fromArray(array $payload, ?ProxyPolicy $proxy = null): self
     {
         $name = ZoneName::fromString(PleskPayload::string($payload, 'name'));
         $displayName = PleskPayload::optionalString($payload, 'displayName', $name->value);
         $records = [];
         $unsupported = [];
         $seen = [];
+        $rawRecords = PleskPayload::array($payload, 'rr');
+        $proxy = ($proxy ?? new ProxyPolicy())->protecting(...self::serviceHosts($rawRecords));
 
-        foreach (PleskPayload::array($payload, 'rr') as $rawRecord) {
+        foreach ($rawRecords as $rawRecord) {
             if (!is_array($rawRecord)) {
                 continue;
             }
 
             try {
-                $record = (new PleskRecordMapper())->toDomain(PleskRecordPayload::fromArray($rawRecord), $proxyWebRecords);
+                $record = (new PleskRecordMapper())->toDomain(PleskRecordPayload::fromArray($rawRecord), $proxy);
             } catch (InvalidArgumentException $exception) {
                 $unsupported[] = new UnsupportedRecord(
                     self::recordName($rawRecord),
@@ -70,6 +73,33 @@ final readonly class PleskZonePayload
             RecordSet::fromIterable($records),
             new UnsupportedRecordCollection(...$unsupported),
         );
+    }
+
+    /**
+     * Host names that mail delivery, delegation, or a service record points
+     * to. Proxying their address records would break that service.
+     *
+     * @param array<array-key, mixed> $rawRecords
+     * @return list<string>
+     */
+    private static function serviceHosts(array $rawRecords): array
+    {
+        $hosts = [];
+
+        foreach ($rawRecords as $rawRecord) {
+            if (!is_array($rawRecord)) {
+                continue;
+            }
+
+            $type = $rawRecord['type'] ?? null;
+            $value = $rawRecord['value'] ?? null;
+
+            if (is_string($type) && is_string($value) && in_array(strtoupper($type), ['MX', 'NS', 'SRV'], true)) {
+                $hosts[] = $value;
+            }
+        }
+
+        return $hosts;
     }
 
     /**

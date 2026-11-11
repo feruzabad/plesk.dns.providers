@@ -16,6 +16,7 @@ use PleskExt\DnsProviders\Domain\HttpsRecord;
 use PleskExt\DnsProviders\Domain\IpAddress;
 use PleskExt\DnsProviders\Domain\MxRecord;
 use PleskExt\DnsProviders\Domain\NsRecord;
+use PleskExt\DnsProviders\Domain\ProxyPolicy;
 use PleskExt\DnsProviders\Domain\PtrRecord;
 use PleskExt\DnsProviders\Domain\Record;
 use PleskExt\DnsProviders\Domain\RecordName;
@@ -28,12 +29,12 @@ use PleskExt\DnsProviders\Domain\TxtRecord;
 
 final class PleskRecordMapper
 {
-    public function toDomain(PleskRecordPayload $payload, bool $proxyWebRecords = false): Record
+    public function toDomain(PleskRecordPayload $payload, ?ProxyPolicy $proxy = null): Record
     {
         $type = RecordType::fromPlesk($payload->type);
         $name = RecordName::fromString($payload->host);
         $ttl = Ttl::fromPlesk($payload->ttl);
-        $options = $this->options($type, $proxyWebRecords);
+        $options = $this->options($type, $name, $proxy ?? new ProxyPolicy());
 
         return match ($type) {
             RecordType::A => new ARecord($name, $ttl, IpAddress::fromString($payload->value), $options),
@@ -57,13 +58,13 @@ final class PleskRecordMapper
         };
     }
 
-    private function options(RecordType $type, bool $proxyWebRecords): RecordOptions
+    private function options(RecordType $type, RecordName $name, ProxyPolicy $proxy): RecordOptions
     {
         if (!$type->isProxyable()) {
             return RecordOptions::empty();
         }
 
-        return RecordOptions::fromArray(['proxied' => $proxyWebRecords]);
+        return RecordOptions::fromArray(['proxied' => $proxy->isProxied($name)]);
     }
 
     private function srv(PleskRecordPayload $payload, RecordName $name, Ttl $ttl, RecordOptions $options): SrvRecord

@@ -243,6 +243,7 @@ final class CaptureZoneTest extends TestCase
                 $authorization,
                 self::createStub(ZoneLock::class),
                 self::createStub(SyncRunRepository::class),
+                new InMemoryRecordProxy(),
             ),
         );
     }

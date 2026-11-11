@@ -34,6 +34,7 @@ use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskDnsZoneRepository
 use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskDnsZoneWriter;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskDomainRepository;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskPendingBindingRepository;
+use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskRecordProxyRepository;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskSyncRunRepository;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskZoneLock;
 use PleskExt\DnsProviders\Provider\Cloudflare\CloudflareProviderFactory;
@@ -184,6 +185,7 @@ final class PleskServices
             new BindingAuthorization(),
             new PleskZoneLock(self::db()),
             self::syncRuns(),
+            self::recordProxy(),
         );
     }
 
@@ -201,7 +203,13 @@ final class PleskServices
             new BindingAuthorization(),
             self::bindDomain(),
             self::syncBinding(),
+            self::recordProxy(),
         );
+    }
+
+    public static function recordProxy(): PleskRecordProxyRepository
+    {
+        return new PleskRecordProxyRepository(self::db());
     }
 
     public static function syncRuns(): PleskSyncRunRepository
@@ -236,7 +244,7 @@ final class PleskServices
 
     public static function configureBinding(): ConfigureBinding
     {
-        return new ConfigureBinding(self::bindings());
+        return new ConfigureBinding(self::bindings(), self::dnsZones(), self::recordProxy());
     }
 
     public static function unbindDomain(): UnbindDomain

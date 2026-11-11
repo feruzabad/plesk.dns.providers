@@ -14,6 +14,7 @@ use PleskExt\DnsProviders\Domain\DomainBinding;
 use PleskExt\DnsProviders\Domain\DomainId;
 use PleskExt\DnsProviders\Domain\PleskDomain;
 use PleskExt\DnsProviders\Domain\ProviderZone;
+use PleskExt\DnsProviders\Domain\ProxyPolicy;
 use PleskExt\DnsProviders\Domain\ZoneName;
 use PleskExt\DnsProviders\Port\BindingRepository;
 use PleskExt\DnsProviders\Port\ClientHierarchyRepository;
@@ -22,6 +23,7 @@ use PleskExt\DnsProviders\Port\CredentialVault;
 use PleskExt\DnsProviders\Port\DnsZoneRepository;
 use PleskExt\DnsProviders\Port\DomainRepository;
 use PleskExt\DnsProviders\Port\Exception\ProviderException;
+use PleskExt\DnsProviders\Port\RecordProxyRepository;
 use PleskExt\DnsProviders\Port\SyncRunRepository;
 use PleskExt\DnsProviders\Port\ZoneLock;
 
@@ -38,6 +40,7 @@ final readonly class SyncBinding
         private BindingAuthorization $authorization,
         private ZoneLock $lock,
         private SyncRunRepository $syncRuns,
+        private RecordProxyRepository $recordProxy,
     ) {
     }
 
@@ -179,7 +182,7 @@ final readonly class SyncBinding
                 );
             }
 
-            $result = $client->applyRecords($providerZone, $this->dnsZones->load($binding->zoneName, $binding->proxyWebRecords)->records);
+            $result = $client->applyRecords($providerZone, $this->dnsZones->load($binding->zoneName, $this->proxyPolicy($binding))->records);
             $status = $providerZone->isActive() ? BindingStatus::Active : BindingStatus::Pending;
             $lastError = null;
 
@@ -214,6 +217,14 @@ final readonly class SyncBinding
                 $message,
             );
         }
+    }
+
+    private function proxyPolicy(DomainBinding $binding): ProxyPolicy
+    {
+        return new ProxyPolicy(
+            $binding->proxyWebRecords,
+            $binding->id === null ? [] : $this->recordProxy->choices($binding->id),
+        );
     }
 
     private function saveAndRecord(

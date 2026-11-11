@@ -151,6 +151,8 @@ final class PleskBindingRepository implements BindingRepository
     public function delete(DomainBinding $binding): void
     {
         if ($binding->id !== null) {
+            // The proxy choices belong to the binding and go with it.
+            $this->db->delete('dns_providers_record_proxy', ['binding_id = ?' => $binding->id->value]);
             $this->db->delete(self::TABLE, ['id = ?' => $binding->id->value]);
         }
     }

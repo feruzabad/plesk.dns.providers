@@ -6,6 +6,7 @@ namespace PleskExt\DnsProviders\Infrastructure\Plesk\Repository;
 
 use InvalidArgumentException;
 use PleskExt\DnsProviders\Domain\Zone;
+use PleskExt\DnsProviders\Domain\ProxyPolicy;
 use PleskExt\DnsProviders\Domain\ZoneName;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Dns\PleskZonePayload;
 use PleskExt\DnsProviders\Infrastructure\Plesk\PleskRow;
@@ -19,7 +20,7 @@ final class PleskDnsZoneRepository implements DnsZoneRepository
     ) {
     }
 
-    public function load(ZoneName $name, bool $proxyWebRecords = false): Zone
+    public function load(ZoneName $name, ?ProxyPolicy $proxy = null): Zone
     {
         $zone = $this->db->fetchRow(
             'SELECT id, name, displayName FROM dns_zone WHERE name = ?',
@@ -56,7 +57,7 @@ final class PleskDnsZoneRepository implements DnsZoneRepository
             'name' => PleskRow::string($zone, 'name'),
             'displayName' => PleskRow::nullableString($zone, 'displayName') ?? PleskRow::string($zone, 'name'),
             'rr' => $records,
-        ], $proxyWebRecords);
+        ], $proxy);
 
         return new Zone($payload->name, $payload->records);
     }
