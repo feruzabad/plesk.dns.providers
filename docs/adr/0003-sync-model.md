@@ -35,6 +35,14 @@ change or reject records.
   moved outside the connection owner's subtree, the binding becomes `orphaned`
   and syncing stops.
 - A per-zone lock serializes the backend, UI-triggered sync, and scheduled sync.
+- Proxying is chosen per host name, not per zone. The panel has no field for
+  it, so the choice is stored with the binding, by host name: all address
+  records (A, AAAA, CNAME) of one name share it. A name without a choice
+  follows the default of the binding, which is off unless enabled. A name that
+  an MX, NS, or SRV record of the zone points to is never proxied by default,
+  only by an explicit choice. Saving the choices stores one for every host name
+  of the zone, so changing the default later affects new records only.
+  (Decided 2026-11-11; proxying used to be one flag for the whole zone.)
 - A disabled extension does not synchronize. DNS changes made meanwhile leave
   the binding `pending`; the scheduled retry synchronizes it after the
   extension is enabled again. (Decided 2026-11-11.)

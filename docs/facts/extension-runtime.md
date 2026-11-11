@@ -126,6 +126,30 @@ the domain page, sync, unbind, the import preview and import, bind, the
 connection form, the blocked removal of a connection in use, and the "DNS
 provider" section of the Add Subscription form.
 
+## Entry points in Plesk's own pages
+
+`hooks/CustomButtons.php`, validated in the browser as administrator:
+
+- `PLACE_DOMAIN_PROPERTIES_DYNAMIC` with the section
+  `SECTION_DOMAIN_PROPS_DYNAMIC_HOSTING` puts a "DNS Provider" button next to
+  "DNS" in the "Hosting & DNS" group of a domain's card.
+- With `contextParams` Plesk appends `dom_id` (subscription) and `site_id`
+  (domain) to the link. The domain page accepts `id`, `site_id`, or `dom_id`.
+- `PLACE_ADMIN_NAVIGATION` and `PLACE_RESELLER_NAVIGATION` with
+  `SECTION_NAV_HOSTING` add "DNS Providers" to the left navigation under
+  "Hosting Services". The icon is not shown there.
+- A `visibility` callback decides per request; it shows the entries to
+  administrators and resellers that may use the extension, never to customers.
+- Icons are served from `htdocs/images/`.
+
+The domain page is where one domain is managed: for an unbound domain it links
+to bind and import with the domain preselected (`?domain_id=`); for a bound
+domain it shows the proxy choices first, then sync, history, and unbind.
+
+Not validated: the button and the navigation entry as a reseller, that a
+customer does not see them, and the preselection with more than one unbound
+domain.
+
 ## Form hook
 
 `hooks/Form.php` injects a "DNS provider" section into Plesk's Add Domain and
@@ -321,8 +345,9 @@ Per-zone synchronization uses `GET_LOCK`/`RELEASE_LOCK` in the Plesk database.
 Each run is recorded in `dns_providers_sync_runs` with trigger, counts, status,
 and error.
 
-The binding table has a `proxy_web_records` flag. Cloudflare proxying is applied
-to every A/AAAA/CNAME record in the zone when enabled.
+The binding table has a `proxy_web_records` flag, the default for host names
+without a choice. The choices are in `dns_providers_record_proxy` (binding,
+host name, proxied) and are deleted with the binding.
 
 ## Validation
 

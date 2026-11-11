@@ -44,9 +44,10 @@ Plesk record types are taken from the Plesk 18.0.82 `dns_recs` schema.
 - A zone can be deleted through the API.
 - `proxied` is accepted for A, AAAA, and CNAME. Setting it to `true` forces TTL
   `1` (automatic).
-- The extension exposes a per-binding proxy toggle. It applies to every
-  A/AAAA/CNAME record in the zone, including mail and nameserver hostnames, so
-  it is off by default.
+- Proxying is chosen per host name (ADR 0003). Validated live: switching one
+  host name on updated exactly that record, Cloudflare answered with its proxy
+  addresses for it and with the origin for every other name; switching it off
+  restored the origin address.
 
 ## Field mapping
 

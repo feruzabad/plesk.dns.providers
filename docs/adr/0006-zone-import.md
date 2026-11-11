@@ -28,9 +28,12 @@ at activation.
 - Records are written through `plesk bin dns`, so Plesk validates each one. A
   record the utility cannot express exactly is rejected, not approximated.
 - TTLs are preserved per record.
-- Proxying stays a zone-wide setting (ADR 0003, record matrix). Provider records
-  whose proxy state differs from the chosen setting are the one permitted
-  change; they are listed before the import is confirmed.
+- Every host name keeps the proxy state it has at the provider; the states are
+  stored with the binding (ADR 0003). The proxy setting chosen for the import
+  is only the default for records added later. The one permitted change is a
+  host name whose address records are proxied inconsistently at the provider;
+  it is listed before the import is confirmed. (Decided 2026-11-11; the import
+  used to switch every record to one zone-wide setting.)
 - Provider record types the extension does not model are reported. They are
   not copied to Plesk and are never touched at the provider, by the import or
   by later synchronizations.
