@@ -18,7 +18,9 @@ final class Modules_DnsProviders_EventListener implements EventListener
      */
     public function filterActions()
     {
-        return ['reseller_delete', 'client_delete'];
+        // Converting a reseller to a customer fires no delete event; Plesk
+        // reports it as `client_update`.
+        return ['reseller_delete', 'client_delete', 'client_update'];
     }
 
     /**

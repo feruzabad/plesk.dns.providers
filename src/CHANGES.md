@@ -17,3 +17,5 @@
 * Show recent synchronization runs on the domain page.
 * Compare HTTPS service parameters in a canonical form. An HTTPS record with
   parameters was re-created on every synchronization and blocked an import.
+* Remove a reseller's connections as soon as the account is converted to a
+  customer, not only on the next scheduled run.
