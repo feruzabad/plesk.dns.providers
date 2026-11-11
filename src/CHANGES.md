@@ -15,3 +15,5 @@
 * Delete removed records before creates/updates, fixing `81053` conflicts when a
   host changes A/AAAA/CNAME type.
 * Show recent synchronization runs on the domain page.
+* Compare HTTPS service parameters in a canonical form. An HTTPS record with
+  parameters was re-created on every synchronization and blocked an import.
