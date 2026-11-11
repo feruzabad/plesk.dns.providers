@@ -33,7 +33,11 @@ file_put_contents($argv[2], json_encode($package, JSON_PRETTY_PRINT | JSON_UNESC
 
 (
     cd "$PACKAGE_DIR"
-    composer update --no-dev --no-interaction --prefer-dist --optimize-autoloader
+    # No optimized class map: Plesk's own processes load this autoloader through
+    # the extension's hooks. With a class map they include vendored files that
+    # no longer exist while the extension is being removed; the PSR-4 lookup
+    # checks that a file exists first.
+    composer update --no-dev --no-interaction --prefer-dist
 )
 
 (
