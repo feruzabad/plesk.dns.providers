@@ -1,0 +1,49 @@
+# ADR 0006: Importing an Existing Provider Zone
+
+## Status
+
+Accepted for v1.
+
+## Context
+
+A domain is often already live at the provider before Plesk manages its DNS.
+A normal bind makes Plesk the source of truth immediately and would overwrite
+the live zone with Plesk's template records. ADR 0003 allows a one-time import
+at activation.
+
+## Decision
+
+- Import is a separate, explicit action for an unbound domain whose zone
+  already exists at the provider. It never creates a provider zone.
+- The Plesk zone is **replaced** by the provider zone: provider records are
+  written into Plesk, and Plesk records the provider does not have are removed.
+  Merging is not offered, because Plesk's template records would then be pushed
+  to the live zone.
+- The apex NS records are left alone on both sides.
+- An import must not add or delete provider records. After writing, the Plesk
+  zone is read back and compared with the provider zone. The domain is bound
+  only when nothing would be created or deleted at the provider. Otherwise the
+  domain stays unbound, the provider zone is untouched, and the differences are
+  shown.
+- Records are written through `plesk bin dns`, so Plesk validates each one. A
+  record the utility cannot express exactly is rejected, not approximated.
+- TTLs are preserved per record.
+- Proxying stays a zone-wide setting (ADR 0003, record matrix). Provider records
+  whose proxy state differs from the chosen setting are the one permitted
+  change; they are listed before the import is confirmed.
+- Provider record types the extension does not model are reported. They are
+  not copied to Plesk and are never touched at the provider, by the import or
+  by later synchronizations.
+- The user sees a preview of all of the above and confirms it.
+- The binding is stored with mode `import`. From then on it behaves like any
+  other binding: Plesk is the source of truth.
+
+## Consequences
+
+- A zone containing a record Plesk cannot store cannot be imported until that
+  record is changed at the provider. This is deliberate: binding anyway would
+  delete the record on the first synchronization.
+- A failed import can leave the Plesk zone partly rewritten. Running the import
+  again continues from the current state.
+- Records are written one command at a time inside the web request. Large zones
+  will need a background task.

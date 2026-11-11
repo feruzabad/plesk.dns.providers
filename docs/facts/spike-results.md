@@ -1,0 +1,57 @@
+# Spike Results
+
+Environment: Plesk Obsidian 18.0.82.2, PHP 8.3.36, Cloudflare API v4, Free plan.
+
+| Area | Result |
+| --- | --- |
+| Extension runtime | Installable ZIP; namespace/composer loader works after Plesk flattens `src/plib` |
+| DNS capture | Custom backend chosen; full zone on `create`/`update`; `delete` has an empty record list |
+| Backend failure | Non-zero exit is logged but does not block or roll back the Plesk DNS operation |
+| Cloudflare records | A, AAAA, CNAME, MX, NS, TXT, SRV, CAA, DS, TLSA, HTTPS, PTR (reverse zone) |
+| Cloudflare limits | TTL 1 or 60–86400; duplicate identical records rejected; DS requires NS at the same name |
+| Live adapter | Created a pending zone, applied A/TXT/MX/CAA, snapshotted 4 records, deleted the zone |
+| Full Plesk → Cloudflare sync | 16 records created, 1 unchanged, 0 failures; deleting one Plesk record removed exactly one Cloudflare record |
+| Uninstall safety | `dnsConnector.custom` is removed on uninstall only when this extension owns the active backend |
+| Tenancy | Admin/reseller only; customers excluded; hosting-provider policy implemented and unit-tested; native `manage_dns` gates resellers |
+| UI slice | Admin/reseller panel loads; schema created; encrypted connection saved; binding created a Cloudflare zone and synced 17 records; unbind works |
+| Account isolation | Admin and reseller see only their own connections; customer is redirected away with permission denied |
+| Pending intent | A creation-time provider intent was consumed by the backend, the domain was bound and synced, and domain deletion removed the binding |
+| Sync operations | Per-zone MySQL lock, sync-run history and domain-page table, and a 5-minute retry task; a forced error was recovered by the retry script |
+| Proxy toggle | Binding-level proxying applied to all A/AAAA/CNAME records, verified in Cloudflare, then restored |
+| Release build | Production-only ZIP (~510 KB) installed cleanly and auto-synced a record |
+| Form hook (browser) | Admin Add Domain drawer shows the selector; after fixing the sub-form key the choice is posted, the intent is stored by Plesk's creation task and consumed by the backend `create` |
+| Form hook tenancy (browser) | Reseller is offered only its own connection, never the administrator's; customer is denied the extension page |
+| Creation-time choice | Intent tied to the zone name; a failed bind is recorded, shown as "setup failed", not retried, and cleared on domain deletion |
+| Account removal | Removing a reseller removed its connection and credentials within a second (event listener); the scheduled task is the safety net |
+| Zone import | Existing Cloudflare zone copied into Plesk with TTLs, bound in `import` mode; first sync created and deleted nothing; an unstorable record blocks the bind |
+| Rebind after a move | Domain moved to a reseller and back; each new hosting provider replaced the orphaned binding with its own |
+| Connection removal | Refused while a domain is bound; otherwise removes the connection and its credentials |
+| Zone deletion on unbind | Optional checkbox; deleted the bound zone in a second account, live zone untouched |
+| Quality | 106 tests, PHPStan max, PHP-CS-Fixer, deptrac all green on PHP 8.3 |
+
+## Not yet validated
+
+- Add Subscription form submit, reseller Add Domain submit, and the customer's Add Domain form, in a real browser session.
+- Cleanup when a reseller is converted to a customer (unit-tested only).
+- Removing a left-behind binding as the previous hosting provider (page rendered, button not clicked).
+- A creation-time choice that binds successfully through the form (needs a registered domain that is not yet in the Cloudflare account).
+- Nameserver activation.
+- Import of TLSA, HTTPS, DS, and delegation NS records, and of large zones.
+- Drift detection.
+- Extension disabled while its backend remains registered.
+- Coexistence with another custom DNS backend.
+
+## Resolved during the latest session
+
+- The `81053` conflict on a first sync was reproduced with a new Cloudflare zone
+  that already contained a `www` A record while Plesk desired a `www` CNAME.
+  The reconciler used to create/update before deleting. It now deletes records
+  absent from the desired set first, then creates/updates. Verified live; the
+  retry task also healed the earlier failed run. A regression test covers it.
+- Sync history is rendered on the domain page from `dns_providers_sync_runs`.
+
+## Test hygiene
+
+Temporary spike scripts were removed. The current demo state is tracked in
+`handover.md`: the extension is installed, the backend is enabled, and
+`2951453.xyz` is delegated to Cloudflare. Do not delete that zone.
