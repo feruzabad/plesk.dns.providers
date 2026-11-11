@@ -129,6 +129,20 @@ Observed on Plesk 18.0.82.2:
   one second after `plesk bin reseller --remove`; the administrator's connection
   and binding were untouched. Before the listener was loaded correctly, the
   scheduled task removed a leftover connection on its next run.
+- `plesk bin reseller --convert-to-customer` fires no delete event. It fires
+  `smb_user_update`, `client_guid_update`, `client_status_update`,
+  `client_update`, and `reseller_permissions_update`. The listener therefore
+  also runs the cleanup on `client_update`.
+- Validated live: a reseller with its own connection had bound `2951453.xyz`.
+  After the conversion the connection, its credential row, and the binding
+  were removed (by the scheduled task two minutes later, before the listener
+  reacted to `client_update`; within four seconds afterwards). The domain
+  stayed on Plesk DNS and the provider zone was kept.
+- Validated live at the use-case level: after the domain moved to the reseller,
+  the administrator removed its own left-behind binding
+  (`UnbindDomain` as the previous hosting provider), and the reseller then
+  bound the domain. The "Unbind" button on that page was not clicked in a
+  browser.
 
 Validated live on Plesk 18.0.82.2 by moving `2951453.xyz` to a temporary
 reseller and back with `plesk bin subscription --change-owner`:
