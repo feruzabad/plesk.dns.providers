@@ -1,0 +1,423 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PleskExt\DnsProviders\Provider\Cloudflare;
+
+use GuzzleHttp\ClientInterface;
+use GuzzleHttp\Exception\GuzzleException;
+use InvalidArgumentException;
+use PleskExt\DnsProviders\Domain\ApplyResult;
+use PleskExt\DnsProviders\Domain\ProviderAccount;
+use PleskExt\DnsProviders\Domain\ProviderAccountCollection;
+use PleskExt\DnsProviders\Domain\ProviderAccountId;
+use PleskExt\DnsProviders\Domain\ProviderCapabilities;
+use PleskExt\DnsProviders\Domain\ProviderId;
+use PleskExt\DnsProviders\Domain\ProviderZone;
+use PleskExt\DnsProviders\Domain\ProviderZoneCollection;
+use PleskExt\DnsProviders\Domain\Record;
+use PleskExt\DnsProviders\Domain\RecordFailure;
+use PleskExt\DnsProviders\Domain\RecordFailureCollection;
+use PleskExt\DnsProviders\Domain\RecordName;
+use PleskExt\DnsProviders\Domain\RecordSet;
+use PleskExt\DnsProviders\Domain\RecordType;
+use PleskExt\DnsProviders\Domain\Secret;
+use PleskExt\DnsProviders\Domain\UnsupportedRecord;
+use PleskExt\DnsProviders\Domain\UnsupportedRecordCollection;
+use PleskExt\DnsProviders\Domain\ZoneName;
+use PleskExt\DnsProviders\Domain\ZoneSnapshot;
+use PleskExt\DnsProviders\Port\Exception\AccessDenied;
+use PleskExt\DnsProviders\Port\Exception\AuthenticationFailed;
+use PleskExt\DnsProviders\Port\Exception\ProviderException;
+use PleskExt\DnsProviders\Port\Exception\ProviderUnavailable;
+use PleskExt\DnsProviders\Port\Exception\RateLimited;
+use PleskExt\DnsProviders\Port\Exception\ResourceNotFound;
+use PleskExt\DnsProviders\Port\ProviderClient;
+
+final class CloudflareClient implements ProviderClient
+{
+    private const PER_PAGE = 50;
+
+    public function __construct(
+        private readonly ClientInterface $http,
+        private readonly Secret $token,
+        private readonly ?ProviderAccountId $accountId,
+        private readonly CloudflareRecordMapper $recordMapper = new CloudflareRecordMapper(),
+        private readonly CloudflareZoneMapper $zoneMapper = new CloudflareZoneMapper(),
+        private readonly CloudflareErrorTranslator $errorTranslator = new CloudflareErrorTranslator(),
+    ) {
+    }
+
+    public function providerId(): ProviderId
+    {
+        return CloudflareCapabilities::create()->providerId;
+    }
+
+    public function capabilities(): ProviderCapabilities
+    {
+        return CloudflareCapabilities::create();
+    }
+
+    public function verifyCredentials(): void
+    {
+        $response = $this->request('GET', 'user/tokens/verify');
+        $result = $response->result();
+        $status = $result['status'] ?? null;
+
+        if ($status !== 'active') {
+            throw new AuthenticationFailed('The Cloudflare API token is not active.');
+        }
+    }
+
+    public function listAccounts(): ProviderAccountCollection
+    {
+        $accounts = [];
+        $page = 1;
+
+        do {
+            $response = $this->request('GET', sprintf('accounts?per_page=%d&page=%d', self::PER_PAGE, $page));
+
+            foreach ($response->result() as $item) {
+                if (!is_array($item)) {
+                    throw new ProviderUnavailable('Cloudflare returned an invalid account entry.');
+                }
+
+                /** @var array<string, mixed> $item */
+                $accounts[] = new ProviderAccount(
+                    ProviderAccountId::fromString(CloudflarePayload::string($item, 'id')),
+                    CloudflarePayload::string($item, 'name'),
+                );
+            }
+
+            $page++;
+        } while ($this->hasNextPage($response, $page));
+
+        return new ProviderAccountCollection(...$accounts);
+    }
+
+    public function listZones(?ProviderAccountId $accountId = null): ProviderZoneCollection
+    {
+        $zones = [];
+        $page = 1;
+
+        do {
+            $path = sprintf('zones?per_page=%d&page=%d', self::PER_PAGE, $page);
+            $filterAccount = $accountId ?? $this->accountId;
+
+            if ($filterAccount !== null) {
+                $path .= '&account.id=' . rawurlencode($filterAccount->value);
+            }
+
+            $response = $this->request('GET', $path);
+
+            foreach ($response->result() as $item) {
+                if (!is_array($item)) {
+                    throw new ProviderUnavailable('Cloudflare returned an invalid zone entry.');
+                }
+
+                /** @var array<string, mixed> $item */
+                $zones[] = $this->zoneMapper->toDomain($item);
+            }
+
+            $page++;
+        } while ($this->hasNextPage($response, $page));
+
+        return new ProviderZoneCollection(...$zones);
+    }
+
+    public function findZone(ZoneName $name, ?ProviderAccountId $accountId = null): ?ProviderZone
+    {
+        $path = sprintf('zones?name=%s&per_page=%d&page=1', rawurlencode($name->value), self::PER_PAGE);
+        $filterAccount = $accountId ?? $this->accountId;
+
+        if ($filterAccount !== null) {
+            $path .= '&account.id=' . rawurlencode($filterAccount->value);
+        }
+
+        $response = $this->request('GET', $path);
+
+        foreach ($response->result() as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+
+            /** @var array<string, mixed> $item */
+            $zone = $this->zoneMapper->toDomain($item);
+
+            if ($zone->name->equals($name)) {
+                return $zone;
+            }
+        }
+
+        return null;
+    }
+
+    public function createZone(ProviderAccountId $accountId, ZoneName $name): ProviderZone
+    {
+        $response = $this->request('POST', 'zones', [
+            'name' => $name->value,
+            'account' => ['id' => $accountId->value],
+            'type' => 'full',
+            'jump_start' => false,
+        ]);
+
+        $result = $response->result();
+
+        if ($result === []) {
+            throw new ProviderUnavailable('Cloudflare returned an empty zone response.');
+        }
+
+        /** @var array<string, mixed> $result */
+        return $this->zoneMapper->toDomain($result);
+    }
+
+    public function deleteZone(ProviderZone $zone): void
+    {
+        try {
+            $this->request('DELETE', sprintf('zones/%s', rawurlencode($zone->id->value)));
+        } catch (ResourceNotFound) {
+            return;
+        }
+    }
+
+    public function snapshot(ProviderZone $zone): ZoneSnapshot
+    {
+        $listing = $this->fetchListing($zone);
+        $records = [];
+
+        foreach ($listing->records as $raw) {
+            $records[] = $raw->record;
+        }
+
+        return new ZoneSnapshot(
+            RecordSet::fromIterable($records),
+            $listing->unsupported,
+        );
+    }
+
+    public function applyRecords(ProviderZone $zone, RecordSet $desired): ApplyResult
+    {
+        $listing = $this->fetchListing($zone);
+        $current = [];
+        $desiredByIdentity = [];
+        $failures = [];
+        $created = 0;
+        $updated = 0;
+        $deleted = 0;
+        $unchanged = 0;
+
+        foreach ($listing->records as $raw) {
+            if ($this->isProviderManaged($zone, $raw->record)) {
+                continue;
+            }
+
+            $current[$raw->record->identityKey()] = $raw;
+        }
+
+        foreach ($desired as $record) {
+            if ($this->isProviderManaged($zone, $record)) {
+                continue;
+            }
+
+            try {
+                $this->capabilities()->validateRecord($record);
+            } catch (InvalidArgumentException $exception) {
+                $failures[] = new RecordFailure($record, $exception->getMessage(), false);
+                continue;
+            }
+
+            $identity = $record->identityKey();
+
+            if (array_key_exists($identity, $desiredByIdentity)) {
+                $failures[] = new RecordFailure($record, 'Duplicate desired record.', false);
+                continue;
+            }
+
+            $desiredByIdentity[$identity] = $record;
+        }
+
+        foreach ($current as $identity => $raw) {
+            if (array_key_exists($identity, $desiredByIdentity)) {
+                continue;
+            }
+
+            try {
+                $this->deleteRecord($zone, $raw->id);
+                $deleted++;
+                unset($current[$identity]);
+            } catch (ProviderException $exception) {
+                $this->recordFailure($exception, $raw->record, $failures);
+            }
+        }
+
+        foreach ($desiredByIdentity as $identity => $record) {
+            if (!array_key_exists($identity, $current)) {
+                try {
+                    $this->createRecord($zone, $record);
+                    $created++;
+                } catch (ProviderException $exception) {
+                    $this->recordFailure($exception, $record, $failures);
+                }
+
+                continue;
+            }
+
+            $existing = $current[$identity];
+
+            if ($existing->record->fingerprint() === $record->fingerprint()) {
+                $unchanged++;
+                continue;
+            }
+
+            try {
+                $this->updateRecord($zone, $existing->id, $record);
+                $updated++;
+            } catch (ProviderException $exception) {
+                $this->recordFailure($exception, $record, $failures);
+            }
+        }
+
+        return new ApplyResult(
+            $created,
+            $updated,
+            $deleted,
+            $unchanged,
+            new RecordFailureCollection(...$failures),
+        );
+    }
+
+    private function fetchListing(ProviderZone $zone): CloudflareRecordListing
+    {
+        $records = [];
+        $unsupported = [];
+        $page = 1;
+
+        do {
+            $response = $this->request(
+                'GET',
+                sprintf('zones/%s/dns_records?per_page=100&page=%d', rawurlencode($zone->id->value), $page)
+            );
+
+            foreach ($response->result() as $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+
+                /** @var array<string, mixed> $item */
+                try {
+                    $records[] = new CloudflareDnsRecord(
+                        CloudflarePayload::string($item, 'id'),
+                        $this->recordMapper->toDomain($item),
+                    );
+                } catch (InvalidArgumentException $exception) {
+                    $unsupported[] = $this->unsupportedRecord($item, $exception);
+                }
+            }
+
+            $page++;
+        } while ($this->hasNextPage($response, $page));
+
+        return new CloudflareRecordListing($records, new UnsupportedRecordCollection(...$unsupported));
+    }
+
+    /**
+     * @param array<string, mixed> $item
+     */
+    private function unsupportedRecord(array $item, InvalidArgumentException $exception): UnsupportedRecord
+    {
+        $name = $item['name'] ?? null;
+        $type = $item['type'] ?? null;
+
+        return new UnsupportedRecord(
+            RecordName::fromString(is_string($name) ? $name : 'invalid.invalid'),
+            is_string($type) ? $type : 'UNKNOWN',
+            $exception->getMessage(),
+        );
+    }
+
+    private function createRecord(ProviderZone $zone, Record $record): void
+    {
+        $this->request(
+            'POST',
+            sprintf('zones/%s/dns_records', rawurlencode($zone->id->value)),
+            $this->recordMapper->toPayload($record),
+        );
+    }
+
+    private function updateRecord(ProviderZone $zone, string $recordId, Record $record): void
+    {
+        $this->request(
+            'PATCH',
+            sprintf('zones/%s/dns_records/%s', rawurlencode($zone->id->value), rawurlencode($recordId)),
+            $this->recordMapper->toPayload($record),
+        );
+    }
+
+    private function deleteRecord(ProviderZone $zone, string $recordId): void
+    {
+        $this->request(
+            'DELETE',
+            sprintf('zones/%s/dns_records/%s', rawurlencode($zone->id->value), rawurlencode($recordId)),
+        );
+    }
+
+    private function isProviderManaged(ProviderZone $zone, Record $record): bool
+    {
+        return $record->type() === RecordType::NS && $zone->name->isApexOf($record->name);
+    }
+
+    /**
+     * @param list<RecordFailure> $failures
+     */
+    private function recordFailure(ProviderException $exception, Record $record, array &$failures): void
+    {
+        if (
+            $exception instanceof AuthenticationFailed
+            || $exception instanceof AccessDenied
+            || $exception instanceof RateLimited
+            || $exception instanceof ProviderUnavailable
+            || $exception->retryable
+        ) {
+            throw $exception;
+        }
+
+        $failures[] = new RecordFailure($record, $exception->getMessage(), false);
+    }
+
+    private function hasNextPage(CloudflareResponse $response, int $nextPage): bool
+    {
+        $totalPages = $response->resultInfo()['total_pages'] ?? null;
+
+        return is_int($totalPages) && $nextPage <= $totalPages;
+    }
+
+    /**
+     * @param array<string, mixed>|null $body
+     */
+    private function request(string $method, string $path, ?array $body = null): CloudflareResponse
+    {
+        $options = [
+            'headers' => [
+                'Authorization' => 'Bearer ' . $this->token->reveal(),
+            ],
+        ];
+
+        if ($body !== null) {
+            $options['json'] = $body;
+        }
+
+        try {
+            $response = $this->http->request($method, $path, $options);
+        } catch (GuzzleException $exception) {
+            throw new ProviderUnavailable('Cloudflare request failed: ' . $exception->getMessage(), true, $exception);
+        }
+
+        $parsed = CloudflareResponse::fromPsrResponse($response);
+
+        if (!$parsed->isSuccessful()) {
+            throw $this->errorTranslator->translate($parsed);
+        }
+
+        return $parsed;
+    }
+}
