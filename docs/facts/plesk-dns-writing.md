@@ -78,4 +78,19 @@ hints, `no-default-alpn`, no parameters, TTL 600) to the provider zone:
 The import runs as a Plesk long task because of this write speed (see
 [Extension runtime](extension-runtime.md)).
 
-Not exercised live: zones with more than a few dozen records.
+## Larger zones
+
+Validated live through the long task: 60 TXT records were imported in 63
+seconds, the domain was bound, and the first synchronization changed nothing.
+Creating the 60 records at Cloudflare beforehand took 17 seconds without a rate
+limit.
+
+With the serial format `YYYYMMDDNN` a Plesk zone can count 99 changes per day.
+After that every `plesk bin dns` command prints "The limit on serial number
+changes was reached" to stderr, but still exits `0`, stores the record, and
+triggers the backend; only the SOA serial stops at `…99`. The provider zone is
+not affected, because the SOA belongs to the provider. A local or secondary
+name server fed from Plesk would not notice the later changes until the next
+day. An import of more than 99 records always reaches this limit.
+
+Not exercised live: zones with several hundred records.
