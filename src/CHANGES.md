@@ -29,3 +29,7 @@
   with Plesk's own copies.
 * Use Plesk's tabs, lists, and form layout for all pages.
 * Move the interface texts into a locale file.
+* Choose Cloudflare proxying per host name instead of per zone; host names
+  used by mail or name servers are not proxied by default.
+* Keep each host name's proxy state when importing a provider zone.
+* Add a "DNS Provider" button to every domain and an entry to the navigation.

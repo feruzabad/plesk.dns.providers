@@ -84,25 +84,19 @@ $section = fn (string $title): string => sprintf(
         <p><strong><?= $this->escape($this->creationFailure->error ?? '') ?></strong></p>
     <?php endif; ?>
     <p>
-        <a href="<?= $this->escape($this->actionUrl) ?>bind"><?= $this->escape($this->lmsg('toolBind')) ?></a>
+        <a href="<?= $this->escape($this->actionUrl) ?>bind?domain_id=<?= (int) $this->domain->id->value ?>"><?= $this->escape($this->lmsg('toolBind')) ?></a>
         &nbsp;|&nbsp;
-        <a href="<?= $this->escape($this->actionUrl) ?>import"><?= $this->escape($this->lmsg('toolImport')) ?></a>
+        <a href="<?= $this->escape($this->actionUrl) ?>import?domain_id=<?= (int) $this->domain->id->value ?>"><?= $this->escape($this->lmsg('toolImport')) ?></a>
     </p>
 <?php else: ?>
-    <div class="form-box">
-        <?= $section('sectionRuns') ?>
-        <div class="content">
-            <div class="content-area">
-                <?= $this->renderList($this->runList) ?>
-            </div>
-        </div>
-    </div>
-
     <div class="form-box">
         <?= $section('sectionProxy') ?>
         <div class="content">
             <div class="content-area">
                 <p><?= $this->escape($this->lmsg('proxyIntro')) ?></p>
+                <?php if (!$this->hasProxyHosts): ?>
+                    <p><?= $this->escape($this->lmsg('proxyNoHosts')) ?></p>
+                <?php endif; ?>
                 <?= $form($this->proxyForm, 'proxy') ?>
             </div>
         </div>
@@ -113,6 +107,15 @@ $section = fn (string $title): string => sprintf(
         <div class="content">
             <div class="content-area">
                 <?= $form($this->syncForm, 'sync') ?>
+            </div>
+        </div>
+    </div>
+
+    <div class="form-box">
+        <?= $section('sectionRuns') ?>
+        <div class="content">
+            <div class="content-area">
+                <?= $this->renderList($this->runList) ?>
             </div>
         </div>
     </div>

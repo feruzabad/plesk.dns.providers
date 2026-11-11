@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../library/autoload.php';
 
+use PleskExt\DnsProviders\Domain\AaaaRecord;
 use PleskExt\DnsProviders\Domain\Actor;
+use PleskExt\DnsProviders\Domain\ARecord;
 use PleskExt\DnsProviders\Domain\BindingStatus;
+use PleskExt\DnsProviders\Domain\CnameRecord;
 use PleskExt\DnsProviders\Domain\ConnectionId;
 use PleskExt\DnsProviders\Domain\DomainBinding;
 use PleskExt\DnsProviders\Domain\DomainId;
 use PleskExt\DnsProviders\Domain\PendingBinding;
+use PleskExt\DnsProviders\Domain\ProxyHost;
 use PleskExt\DnsProviders\Domain\Record;
 use PleskExt\DnsProviders\Domain\ZoneImportPlan;
 use PleskExt\DnsProviders\Composition\PleskServices;
@@ -117,6 +121,7 @@ final class IndexController extends pm_Controller_Action
             $form->addElement('select', 'domain_id', [
                 'label' => self::lmsg('fieldDomain'),
                 'multiOptions' => $domainOptions,
+                'value' => $this->preselectedDomain($domainOptions),
                 'required' => true,
             ]);
             $form->addElement('select', 'connection_id', [
@@ -125,7 +130,8 @@ final class IndexController extends pm_Controller_Action
                 'required' => true,
             ]);
             $form->addElement('checkbox', 'proxy_web_records', [
-                'label' => self::lmsg('fieldProxy'),
+                'label' => self::lmsg('fieldProxyDefault'),
+                'description' => self::lmsg('fieldProxyDefaultHint'),
             ]);
             $form->addControlButtons([
                 'cancelLink' => pm_Context::getBaseUrl(),
@@ -200,6 +206,7 @@ final class IndexController extends pm_Controller_Action
             $form->addElement('select', 'domain_id', [
                 'label' => self::lmsg('fieldDomain'),
                 'multiOptions' => $domainOptions,
+                'value' => $this->preselectedDomain($domainOptions),
                 'required' => true,
             ]);
             $form->addElement('select', 'connection_id', [
@@ -208,7 +215,8 @@ final class IndexController extends pm_Controller_Action
                 'required' => true,
             ]);
             $form->addElement('checkbox', 'proxy_web_records', [
-                'label' => self::lmsg('fieldProxy'),
+                'label' => self::lmsg('fieldProxyDefault'),
+                'description' => self::lmsg('importProxyHint'),
             ]);
             $form->addControlButtons([
                 'sendTitle' => self::lmsg('importPreviewButton'),
@@ -326,8 +334,20 @@ final class IndexController extends pm_Controller_Action
         $proxyForm->setAttrib('id', 'dns-providers-proxy-form');
         $proxyForm->setAction($this->actionUrl('proxy'));
         $proxyForm->addElement('hidden', 'domain_id', ['value' => (string) $domainId->value]);
+        $proxyHosts = $binding !== null && $hosted
+            ? PleskServices::configureBinding()->proxyHosts($actor, $domainId)
+            : [];
+
+        foreach ($proxyHosts as $host) {
+            $proxyForm->addElement('checkbox', $this->hostField($host), [
+                'label' => $this->hostLabel($host),
+                'value' => $host->proxied ? '1' : '0',
+            ]);
+        }
+
         $proxyForm->addElement('checkbox', 'proxy_web_records', [
-            'label' => self::lmsg('fieldProxy'),
+            'label' => self::lmsg('fieldProxyDefault'),
+            'description' => self::lmsg('fieldProxyDefaultHint'),
             'value' => $binding?->proxyWebRecords === true ? '1' : '0',
         ]);
         $proxyForm->addControlButtons([
@@ -363,6 +383,7 @@ final class IndexController extends pm_Controller_Action
         $this->view->assign('syncForm', $syncForm);
         $this->view->assign('unbindForm', $unbindForm);
         $this->view->assign('proxyForm', $proxyForm);
+        $this->view->assign('hasProxyHosts', $proxyHosts !== []);
     }
 
     public function domainDataAction(): void
@@ -422,10 +443,23 @@ final class IndexController extends pm_Controller_Action
         $domainId = DomainId::fromInt($this->formInt($form, 'domain_id'));
 
         try {
-            PleskServices::configureBinding()->setProxy(
+            $configure = PleskServices::configureBinding();
+            $choices = [];
+
+            foreach ($configure->proxyHosts($this->actor(), $domainId) as $host) {
+                $posted = $this->postValue($this->hostField($host));
+
+                // A host that was not on the submitted page keeps its state.
+                if ($posted !== null) {
+                    $choices[$host->name->value] = $posted === '1';
+                }
+            }
+
+            $configure->setProxy(
                 $this->actor(),
                 $domainId,
                 $this->formChecked($form, 'proxy_web_records'),
+                $choices,
             );
             $binding = PleskServices::syncBinding()->syncAsActor($this->actor(), $domainId);
 
@@ -770,6 +804,22 @@ final class IndexController extends pm_Controller_Action
     }
 
     /**
+     * The domain a link from a domain page asks for, when it can be chosen.
+     *
+     * @param array<int, string> $domainOptions
+     */
+    private function preselectedDomain(array $domainOptions): ?string
+    {
+        $requested = $this->_getParam('domain_id');
+
+        if (is_string($requested) && preg_match('/^\d+$/', $requested) === 1 && array_key_exists((int) $requested, $domainOptions)) {
+            return $requested;
+        }
+
+        return null;
+    }
+
+    /**
      * A page below one of the two tabs: its own title and a way back.
      */
     private function subPage(string $title, string $parentAction = ''): void
@@ -781,6 +831,26 @@ final class IndexController extends pm_Controller_Action
             'class' => 'sb-back',
             'link' => $parentAction === '' ? pm_Context::getBaseUrl() : $this->actionUrl($parentAction),
         ]]);
+    }
+
+    private function hostField(ProxyHost $host): string
+    {
+        // Form field names must be alphanumeric.
+        return 'host' . md5($host->name->value);
+    }
+
+    private function hostLabel(ProxyHost $host): string
+    {
+        $records = array_map(static fn (Record $record): string => match (true) {
+            $record instanceof ARecord, $record instanceof AaaaRecord => $record->type()->value . ' ' . $record->address->value,
+            $record instanceof CnameRecord => 'CNAME ' . $record->target->value,
+            default => $record->type()->value,
+        }, $host->records);
+
+        return self::lmsg($host->protected ? 'proxyHostProtected' : 'proxyHost', [
+            'name' => $host->name->value,
+            'records' => implode(', ', $records),
+        ]);
     }
 
     private function statusLabel(BindingStatus $status): string
@@ -936,9 +1006,13 @@ final class IndexController extends pm_Controller_Action
         return $failures;
     }
 
+    /**
+     * `id` in the extension's own links. Plesk's domain pages pass the site
+     * as `site_id` and its subscription as `dom_id`.
+     */
     private function domainIdFromRequest(): DomainId
     {
-        $id = $this->_getParam('id');
+        $id = $this->_getParam('id') ?? $this->_getParam('site_id') ?? $this->_getParam('dom_id');
 
         if (!is_int($id) && !(is_string($id) && preg_match('/^\d+$/', $id) === 1)) {
             throw new pm_Exception(self::lmsg('domainNotFound'));
