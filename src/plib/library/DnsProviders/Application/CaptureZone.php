@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PleskExt\DnsProviders\Application;
 
 use DateTimeImmutable;
+use PleskExt\DnsProviders\Domain\BindingStatus;
 use PleskExt\DnsProviders\Domain\ZoneName;
 use PleskExt\DnsProviders\Port\BindingRepository;
 use PleskExt\DnsProviders\Port\ClientHierarchyRepository;
@@ -19,6 +20,8 @@ final readonly class CaptureZone
      * choice that is still open after this time belongs to a failed creation.
      */
     private const INTENT_LIFETIME = '10 minutes';
+
+    private const PAUSED_MESSAGE = 'A DNS change is waiting to be synchronized: the extension was disabled.';
 
     public function __construct(
         private DomainRepository $domains,
@@ -70,6 +73,27 @@ final readonly class CaptureZone
         }
 
         $this->syncBinding->syncForZone($zoneName);
+    }
+
+    /**
+     * Records a DNS change that must not be synchronized now, because
+     * synchronization is paused. Nothing is sent to the provider. The binding
+     * is left waiting, so the scheduled retry catches up once synchronization
+     * resumes. A creation-time choice is not applied.
+     */
+    public function capturePaused(ZoneName $zoneName): void
+    {
+        $binding = $this->bindings->findByZoneName($zoneName);
+
+        if ($binding === null) {
+            return;
+        }
+
+        if (!in_array($binding->status, [BindingStatus::Active, BindingStatus::Pending, BindingStatus::Error], true)) {
+            return;
+        }
+
+        $this->bindings->save($binding->withStatus(BindingStatus::Pending, self::PAUSED_MESSAGE));
     }
 
     public function captureDeleted(ZoneName $zoneName): void

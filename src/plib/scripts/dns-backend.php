@@ -15,6 +15,7 @@ try {
     PleskServices::schema();
     $payload = (new PleskBackendPayloadParser())->parse($input === false ? '' : $input);
     $capture = PleskServices::captureZone();
+    $enabled = PleskServices::extensionEnabled();
 
     foreach ($payload as $command) {
         if ($command->zone === null) {
@@ -23,6 +24,14 @@ try {
 
         if ($command->type === PleskCommandType::Delete) {
             $capture->captureDeleted($command->zone->name);
+            continue;
+        }
+
+        if (!$enabled) {
+            // A disabled extension does not synchronize. The change is noted
+            // and synchronized by the retry task after the extension is
+            // enabled again.
+            $capture->capturePaused($command->zone->name);
             continue;
         }
 

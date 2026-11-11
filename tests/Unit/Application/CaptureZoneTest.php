@@ -12,6 +12,9 @@ use PleskExt\DnsProviders\Application\CaptureZone;
 use PleskExt\DnsProviders\Application\ProviderRegistry;
 use PleskExt\DnsProviders\Application\SyncBinding;
 use PleskExt\DnsProviders\Domain\BindingAuthorization;
+use PleskExt\DnsProviders\Domain\BindingId;
+use PleskExt\DnsProviders\Domain\BindingMode;
+use PleskExt\DnsProviders\Domain\BindingStatus;
 use PleskExt\DnsProviders\Domain\ClientHierarchy;
 use PleskExt\DnsProviders\Domain\ClientId;
 use PleskExt\DnsProviders\Domain\ClientNode;
@@ -129,6 +132,38 @@ final class CaptureZoneTest extends TestCase
         self::assertSame([], $this->pending->listFailed(ClientId::fromInt(self::ADMIN)));
     }
 
+    public function testAPausedCaptureLeavesTheBindingWaitingAndSendsNothing(): void
+    {
+        $client = self::createMock(ProviderClient::class);
+        $client->expects(self::never())->method('findZone');
+        $client->expects(self::never())->method('applyRecords');
+        $bindings = self::createMock(BindingRepository::class);
+        $bindings->method('findByZoneName')->willReturn($this->binding(BindingStatus::Active));
+        $bindings->expects(self::once())->method('save')->with(self::callback(
+            static fn (DomainBinding $binding): bool => $binding->status === BindingStatus::Pending
+                && str_contains((string) $binding->lastError, 'extension was disabled'),
+        ))->willReturnArgument(0);
+
+        $this->captureZone(self::ADMIN, self::ADMIN, $client, $bindings)->capturePaused($this->zone);
+    }
+
+    public function testAPausedCaptureDoesNotReviveAnOrphanedBindingOrApplyAChoice(): void
+    {
+        $this->pending->add(ClientId::fromInt(self::ADMIN), $this->connectionId(), $this->zone);
+        $client = self::createMock(ProviderClient::class);
+        $client->expects(self::never())->method('findZone');
+        $client->expects(self::never())->method('createZone');
+        $bindings = self::createMock(BindingRepository::class);
+        $bindings->method('findByZoneName')->willReturnOnConsecutiveCalls($this->binding(BindingStatus::Orphaned), null);
+        $bindings->expects(self::never())->method('save');
+        $capture = $this->captureZone(self::ADMIN, self::ADMIN, $client, $bindings);
+
+        $capture->capturePaused($this->zone);
+        $capture->capturePaused($this->zone);
+
+        self::assertSame(1, $this->pending->openCount());
+    }
+
     public function testDeletedDomainDropsItsChoiceAndFailure(): void
     {
         $this->pending->add(ClientId::fromInt(self::ADMIN), $this->connectionId(), $this->zone);
@@ -209,6 +244,25 @@ final class CaptureZoneTest extends TestCase
                 self::createStub(ZoneLock::class),
                 self::createStub(SyncRunRepository::class),
             ),
+        );
+    }
+
+    private function binding(BindingStatus $status): DomainBinding
+    {
+        return new DomainBinding(
+            BindingId::fromInt(3),
+            DomainId::fromInt(10),
+            $this->connectionId(),
+            ProviderZoneId::fromString('zone-1'),
+            $this->zone,
+            BindingMode::Export,
+            $status,
+            ClientId::fromInt(self::ADMIN),
+            ClientId::fromInt(self::ADMIN),
+            true,
+            false,
+            null,
+            null,
         );
     }
 

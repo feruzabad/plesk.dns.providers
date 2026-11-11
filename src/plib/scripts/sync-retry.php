@@ -22,6 +22,11 @@ try {
     PleskLogger::error('Connection cleanup failed: ' . $exception->getMessage());
 }
 
+if (!PleskServices::extensionEnabled()) {
+    // A disabled extension does not synchronize.
+    exit(0);
+}
+
 try {
     PleskServices::syncRetry()->run();
 } catch (Throwable $exception) {

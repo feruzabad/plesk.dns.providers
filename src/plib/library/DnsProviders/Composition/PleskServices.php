@@ -6,6 +6,7 @@ namespace PleskExt\DnsProviders\Composition;
 
 use pm_Bootstrap;
 use pm_Client;
+use pm_Extension;
 use pm_Session;
 use PleskExt\DnsProviders\Application\AddConnection;
 use PleskExt\DnsProviders\Application\BindDomain;
@@ -22,6 +23,7 @@ use PleskExt\DnsProviders\Domain\Actor;
 use PleskExt\DnsProviders\Domain\BindingAuthorization;
 use PleskExt\DnsProviders\Domain\ClientId;
 use PleskExt\DnsProviders\Domain\ClientType;
+use PleskExt\DnsProviders\Extension;
 use PleskExt\DnsProviders\Infrastructure\Plesk\DatabaseSchema;
 use PleskExt\DnsProviders\Infrastructure\Plesk\PleskRow;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskBindingRepository;
@@ -35,6 +37,7 @@ use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskPendingBindingRep
 use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskSyncRunRepository;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskZoneLock;
 use PleskExt\DnsProviders\Provider\Cloudflare\CloudflareProviderFactory;
+use Throwable;
 use Zend_Db_Adapter_Abstract;
 
 final class PleskServices
@@ -44,6 +47,20 @@ final class PleskServices
         pm_Bootstrap::init();
 
         return pm_Bootstrap::getDbAdapter();
+    }
+
+    /**
+     * Plesk keeps running the registered DNS backend and the scheduled task
+     * of a disabled extension. Both ask here whether to synchronize.
+     */
+    public static function extensionEnabled(): bool
+    {
+        try {
+            return pm_Extension::getById(Extension::ID)->isActive();
+        } catch (Throwable) {
+            // Not knowing the state is no reason to stop synchronizing.
+            return true;
+        }
     }
 
     public static function schema(): DatabaseSchema
