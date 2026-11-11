@@ -4,8 +4,16 @@ Provider-agnostic DNS integration for Plesk. Cloudflare is the first provider.
 
 ## Status
 
-Early development / spike phase. The extension identifier, storage schema, and
-public APIs may change before the first stable release.
+Pre-release (0.1.0). The features below work and were validated on a Plesk
+18.0.82 test server; see [spike results](docs/facts/spike-results.md) for what
+was verified and what was not. The storage schema and the provider contract may
+still change before the first stable release.
+
+- Provider connections per administrator or reseller, credentials encrypted.
+- Binding a domain to a provider zone, with full-zone synchronization on every
+  DNS change in Plesk, a retry task, and a per-domain history.
+- Importing a zone that already exists at the provider.
+- A provider choice in the Add Domain and Add Subscription forms.
 
 ## Goal
 
