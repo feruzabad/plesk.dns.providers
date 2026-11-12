@@ -35,6 +35,7 @@ Environment: Plesk Obsidian 18.0.82.2, PHP 8.3.36, Cloudflare API v4, Free plan.
 | Proxy per host name | The domain page shows a Plesk list table with Type/Name/Content/Proxy status and a `pul-switch` per host; one host switched on and off, only that record changed at Cloudflare |
 | Entry points | "DNS Provider" button next to "DNS" on the domain card and a navigation entry; visible to a reseller, hidden from a customer, direct URL refused for a customer |
 | Server setup | Administrator enables the custom DNS backend from the new tab; warning on the domains page while it is not enabled; a foreign backend is detected and not overwritten |
+| Catalog icon | `_meta/icons/{32,64,128}.png` are served as `/extras/dns-providers/_meta/icons/128x128.png`; the Extensions catalog and details page show the cloud logo instead of Plesk's generic icon |
 | Reseller domain page | A reseller bound its customer's domain, changed one proxy host, synchronized, and unbound with zone deletion |
 | Rebind after a move | Domain moved to a reseller and back; each new hosting provider replaced the orphaned binding with its own |
 | Reseller converted to customer | Connection, credentials, and binding removed four seconds after the conversion (`client_update`); the scheduled task is the safety net |

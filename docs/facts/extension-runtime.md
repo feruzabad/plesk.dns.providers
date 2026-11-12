@@ -39,6 +39,14 @@ installation. Composer's generated PSR-4 paths are therefore not relocatable
 because the development layout uses `src/plib/vendor` and
 `src/plib/library`.
 
+`src/_meta/icons/{32x32,64x64,128x128}.png` are installed under
+`share/modules/<extension-id>/_meta/icons/` and served as
+`/extras/<extension-id>/_meta/icons/128x128.png`. The Extensions catalog and
+the extension details page use the 128px file; without it Plesk shows its
+generic `catalog/icons/128/extension.png`. The current icons are the white
+cloud from `htdocs/images/dns-provider-nav.svg` on the brand blue `#2f7fd1`
+rounded square, generated at the three sizes.
+
 The extension therefore ships a small PSR-4 loader in
 `src/plib/library/autoload.php`:
 
