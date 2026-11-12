@@ -122,6 +122,17 @@ Observed on Plesk 18.0.82.2:
   the page translates it. Provider and Plesk errors are already text and are
   shown as they are. Notes stored on a binding or a sync run keep an `i18n:`
   prefix and are translated when the page is rendered.
+- The proxy choices are a Plesk list table (`div.list` + `table`) inside a
+  `pm_Form_Simple` note element. A note element renders its value as HTML
+  unchanged. The switch is the Plesk UI Library's `pul-switch` markup:
+  `<label class="pul-switch">` around the label, a checkbox, and
+  `span.pul-switch__indicator`. It is not a Zend form element; the form posts
+  the checkbox state as a normal field. A hidden input with value `0` before
+  the checkbox makes an unchecked switch post `0`.
+- Validated in the browser: the table renders with Type, Name, Content, and
+  Proxy status columns; clicking a switch toggles it; saving and synchronizing
+  changes exactly that record at Cloudflare; the default switch works the same
+  way.
 
 Validated in the browser as administrator with the scoped package: both tabs,
 the domain page, sync, unbind, the import preview and import, bind, the

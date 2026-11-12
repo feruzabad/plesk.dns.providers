@@ -32,6 +32,8 @@
 * Choose Cloudflare proxying per host name instead of per zone; host names
   used by mail or name servers are not proxied by default.
 * Keep each host name's proxy state when importing a provider zone.
+* Show the proxy choices as a Plesk list table with one switch per host name,
+  with Type, Name, and Content columns like the provider's own DNS screen.
 * Add a "DNS Provider" button to every domain and an entry to the navigation.
 * Add a "Server setup" tab where an administrator enables the custom DNS
   backend, detect a foreign backend instead of overwriting it, and warn on the

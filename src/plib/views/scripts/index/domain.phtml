@@ -94,9 +94,6 @@ $section = fn (string $title): string => sprintf(
         <div class="content">
             <div class="content-area">
                 <p><?= $this->escape($this->lmsg('proxyIntro')) ?></p>
-                <?php if (!$this->hasProxyHosts): ?>
-                    <p><?= $this->escape($this->lmsg('proxyNoHosts')) ?></p>
-                <?php endif; ?>
                 <?= $form($this->proxyForm, 'proxy') ?>
             </div>
         </div>

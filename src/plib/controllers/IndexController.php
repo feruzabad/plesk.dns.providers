@@ -400,17 +400,9 @@ final class IndexController extends pm_Controller_Action
             ? PleskServices::configureBinding()->proxyHosts($actor, $domainId)
             : [];
 
-        foreach ($proxyHosts as $host) {
-            $proxyForm->addElement('checkbox', $this->hostField($host), [
-                'label' => $this->hostLabel($host),
-                'value' => $host->proxied ? '1' : '0',
-            ]);
-        }
-
-        $proxyForm->addElement('checkbox', 'proxy_web_records', [
-            'label' => self::lmsg('fieldProxyDefault'),
-            'description' => self::lmsg('fieldProxyDefaultHint'),
-            'value' => $binding?->proxyWebRecords === true ? '1' : '0',
+        $proxyForm->addElement('note', 'proxy_hosts', [
+            'value' => $this->proxyTable($proxyHosts, $binding?->proxyWebRecords === true),
+            'decorators' => ['ViewHelper'],
         ]);
         $proxyForm->addControlButtons([
             'sendTitle' => self::lmsg('proxyButton'),
@@ -448,7 +440,6 @@ final class IndexController extends pm_Controller_Action
         $this->view->assign('syncForm', $syncForm);
         $this->view->assign('unbindForm', $unbindForm);
         $this->view->assign('proxyForm', $proxyForm);
-        $this->view->assign('hasProxyHosts', $proxyHosts !== []);
     }
 
     public function domainDataAction(): void
@@ -499,7 +490,6 @@ final class IndexController extends pm_Controller_Action
 
         $form = new pm_Form_Simple();
         $form->addElement('hidden', 'domain_id', ['required' => true]);
-        $form->addElement('checkbox', 'proxy_web_records');
 
         if (!$form->isValid($this->post())) {
             throw new pm_Exception(self::lmsg('invalidRequest'));
@@ -523,7 +513,7 @@ final class IndexController extends pm_Controller_Action
             $configure->setProxy(
                 $this->actor(),
                 $domainId,
-                $this->formChecked($form, 'proxy_web_records'),
+                $this->postValue('proxy_web_records') === '1',
                 $choices,
             );
             $binding = PleskServices::syncBinding()->syncAsActor($this->actor(), $domainId);
@@ -904,18 +894,79 @@ final class IndexController extends pm_Controller_Action
         return 'host' . md5($host->name->value);
     }
 
-    private function hostLabel(ProxyHost $host): string
+    /**
+     * The proxy choices as Plesk's list table, with one switch per host.
+     *
+     * @param list<ProxyHost> $hosts
+     */
+    private function proxyTable(array $hosts, bool $defaultProxied): string
     {
-        $records = array_map(static fn (Record $record): string => match (true) {
-            $record instanceof ARecord, $record instanceof AaaaRecord => $record->type()->value . ' ' . $record->address->value,
-            $record instanceof CnameRecord => 'CNAME ' . $record->target->value,
-            default => $record->type()->value,
-        }, $host->records);
+        $rows = [];
 
-        return self::lmsg($host->protected ? 'proxyHostProtected' : 'proxyHost', [
-            'name' => $host->name->value,
-            'records' => implode(', ', $records),
-        ]);
+        foreach ($hosts as $host) {
+            $types = [];
+            $contents = [];
+
+            foreach ($host->records as $record) {
+                $types[$record->type()->value] = true;
+                $contents[] = match (true) {
+                    $record instanceof ARecord, $record instanceof AaaaRecord => $record->address->value,
+                    $record instanceof CnameRecord => $record->target->value,
+                    default => $record->type()->value,
+                };
+            }
+
+            $name = $this->escape($host->name->value);
+
+            if ($host->protected) {
+                $name .= '<div class="pul-text pul-text--muted">' . $this->escape(self::lmsg('proxyUsedByService')) . '</div>';
+            }
+
+            $field = $this->hostField($host);
+            $rows[] = '<tr class="odd">'
+                . '<td>' . $this->escape(implode(', ', array_keys($types))) . '</td>'
+                . '<td>' . $name . '</td>'
+                . '<td>' . $this->escape(implode(', ', $contents)) . '</td>'
+                . '<td>' . $this->switchControl($field, 'proxy-' . $field, $host->proxied, self::lmsg('proxyProxied')) . '</td>'
+                . '</tr>';
+        }
+
+        if ($rows === []) {
+            $rows[] = '<tr class="odd"><td colspan="4" class="pul-text pul-text--muted">'
+                . $this->escape(self::lmsg('proxyNoHosts'))
+                . '</td></tr>';
+        }
+
+        $rows[] = '<tr class="odd">'
+            . '<td></td>'
+            . '<td>' . $this->escape(self::lmsg('proxyDefaultName')) . '</td>'
+            . '<td class="pul-text pul-text--muted">' . $this->escape(self::lmsg('fieldProxyDefaultHint')) . '</td>'
+            . '<td>' . $this->switchControl('proxy_web_records', 'proxy-web-records', $defaultProxied, self::lmsg('proxyProxied')) . '</td>'
+            . '</tr>';
+
+        return '<div class="list"><table width="100%" cellspacing="0"><thead><tr>'
+            . '<th>' . $this->escape(self::lmsg('proxyColumnType')) . '</th>'
+            . '<th>' . $this->escape(self::lmsg('proxyColumnName')) . '</th>'
+            . '<th>' . $this->escape(self::lmsg('proxyColumnContent')) . '</th>'
+            . '<th>' . $this->escape(self::lmsg('proxyColumnStatus')) . '</th>'
+            . '</tr></thead><tbody>' . implode('', $rows) . '</tbody></table></div>';
+    }
+
+    private function switchControl(string $name, string $id, bool $checked, string $label): string
+    {
+        return sprintf(
+            '<input type="hidden" name="%s" value="0">'
+            . '<label class="pul-switch">'
+            . '<span class="pul-switch__label">%s</span>'
+            . '<input type="checkbox" name="%s" id="%s" value="1"%s>'
+            . '<span class="pul-switch__indicator"></span>'
+            . '</label>',
+            $this->escape($name),
+            $this->escape($label),
+            $this->escape($name),
+            $this->escape($id),
+            $checked ? ' checked' : '',
+        );
     }
 
     private function statusLabel(BindingStatus $status): string

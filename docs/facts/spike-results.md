@@ -32,7 +32,7 @@ Environment: Plesk Obsidian 18.0.82.2, PHP 8.3.36, Cloudflare API v4, Free plan.
 | Disabled extension | Plesk keeps running the backend; the extension now holds changes back while disabled and catches up after it is enabled |
 | Uninstall | Drops the extension's tables, removes the task and the backend registration; reinstall starts empty |
 | Form hook submits | Add Subscription (admin) and Add Domain (reseller) bound the new domain to the chosen connection; a customer's form has no provider section |
-| Proxy per host name | One host switched on and off from the domain page; only that record changed at Cloudflare |
+| Proxy per host name | The domain page shows a Plesk list table with Type/Name/Content/Proxy status and a `pul-switch` per host; one host switched on and off, only that record changed at Cloudflare |
 | Entry points | "DNS Provider" button next to "DNS" on the domain card and a navigation entry; visible to a reseller, hidden from a customer, direct URL refused for a customer |
 | Server setup | Administrator enables the custom DNS backend from the new tab; warning on the domains page while it is not enabled; a foreign backend is detected and not overwritten |
 | Reseller domain page | A reseller bound its customer's domain, changed one proxy host, synchronized, and unbound with zone deletion |
