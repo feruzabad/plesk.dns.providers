@@ -29,6 +29,10 @@ final class LocaleTest extends TestCase
                 "/lmsg\([^()']*\?\s*'(\w+)'\s*:\s*'(\w+)'/",
                 // the row and section helpers of the views take a key
                 "/\\$(?:row|section)\('(\w+)'/",
+                // the application layer raises keys instead of sentences
+                "/new UserError\(\s*'(\w+)'/",
+                // stored notes are assembled from the prefix and a key
+                "/'(note\w+)'/",
             ];
 
             foreach ($patterns as $pattern) {

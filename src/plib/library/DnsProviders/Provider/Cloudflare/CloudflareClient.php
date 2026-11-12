@@ -7,7 +7,10 @@ namespace PleskExt\DnsProviders\Provider\Cloudflare;
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Exception\GuzzleException;
 use InvalidArgumentException;
+use PleskExt\DnsProviders\Domain\AaaaRecord;
 use PleskExt\DnsProviders\Domain\ApplyResult;
+use PleskExt\DnsProviders\Domain\ARecord;
+use PleskExt\DnsProviders\Domain\NsRecord;
 use PleskExt\DnsProviders\Domain\ProviderAccount;
 use PleskExt\DnsProviders\Domain\ProviderAccountCollection;
 use PleskExt\DnsProviders\Domain\ProviderAccountId;
@@ -198,6 +201,15 @@ final class CloudflareClient implements ProviderClient
     public function applyRecords(ProviderZone $zone, RecordSet $desired): ApplyResult
     {
         $listing = $this->fetchListing($zone);
+        $nameservers = [];
+
+        foreach ($listing->records as $raw) {
+            if ($raw->record instanceof NsRecord && $zone->name->isApexOf($raw->record->name)) {
+                $nameservers[$raw->record->nameserver->value] = true;
+            }
+        }
+
+        $nameserverNames = array_keys($nameservers);
         $current = [];
         $desiredByIdentity = [];
         $failures = [];
@@ -207,7 +219,7 @@ final class CloudflareClient implements ProviderClient
         $unchanged = 0;
 
         foreach ($listing->records as $raw) {
-            if ($this->isProviderManaged($zone, $raw->record)) {
+            if ($this->isProviderManaged($zone, $raw->record, $nameserverNames)) {
                 continue;
             }
 
@@ -215,7 +227,7 @@ final class CloudflareClient implements ProviderClient
         }
 
         foreach ($desired as $record) {
-            if ($this->isProviderManaged($zone, $record)) {
+            if ($this->isProviderManaged($zone, $record, $nameserverNames)) {
                 continue;
             }
 
@@ -361,9 +373,17 @@ final class CloudflareClient implements ProviderClient
         );
     }
 
-    private function isProviderManaged(ProviderZone $zone, Record $record): bool
+    /**
+     * @param list<string> $nameservers the target names of the provider's apex NS records
+     */
+    private function isProviderManaged(ProviderZone $zone, Record $record, array $nameservers): bool
     {
-        return $record->type() === RecordType::NS && $zone->name->isApexOf($record->name);
+        if ($record->type() === RecordType::NS && $zone->name->isApexOf($record->name)) {
+            return true;
+        }
+
+        return ($record instanceof ARecord || $record instanceof AaaaRecord)
+            && in_array($record->name->value, $nameservers, true);
     }
 
     /**

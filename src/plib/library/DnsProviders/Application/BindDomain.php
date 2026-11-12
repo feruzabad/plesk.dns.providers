@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace PleskExt\DnsProviders\Application;
 
-use InvalidArgumentException;
+use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Domain\Actor;
 use PleskExt\DnsProviders\Domain\BindingAuthorization;
 use PleskExt\DnsProviders\Domain\BindingMode;
@@ -45,25 +45,25 @@ final readonly class BindDomain
         BindingMode $mode = BindingMode::Export,
     ): DomainBinding {
         if (!$actor->canAccessExtension()) {
-            throw new InvalidArgumentException('The current account cannot bind domains.');
+            throw new UserError('errorBindDomains');
         }
 
         $domain = $this->domains->find($domainId);
 
         if ($domain === null) {
-            throw new InvalidArgumentException('The Plesk domain was not found.');
+            throw new UserError('errorDomainNotFound');
         }
 
         $connection = $this->connections->find($connectionId);
 
         if ($connection === null) {
-            throw new InvalidArgumentException('The provider connection was not found.');
+            throw new UserError('errorConnectionNotFound');
         }
 
         $hierarchy = $this->clients->load();
 
         if (!$this->authorization->canBind($actor, $connection, $domain->ownerClientId, $hierarchy)) {
-            throw new InvalidArgumentException('The connection cannot be used for this domain.');
+            throw new UserError('errorConnectionNotUsable');
         }
 
         return $this->bindForHostingProvider($actor->clientId, $domainId, $connectionId, $proxyWebRecords, $mode);
@@ -79,30 +79,30 @@ final readonly class BindDomain
         $domain = $this->domains->find($domainId);
 
         if ($domain === null) {
-            throw new InvalidArgumentException('The Plesk domain was not found.');
+            throw new UserError('errorDomainNotFound');
         }
 
         if (!$domain->dnsEnabled) {
-            throw new InvalidArgumentException('The domain does not have an active Plesk DNS zone.');
+            throw new UserError('errorDnsZoneMissing');
         }
 
         $connection = $this->connections->find($connectionId);
 
         if ($connection === null) {
-            throw new InvalidArgumentException('The provider connection was not found.');
+            throw new UserError('errorConnectionNotFound');
         }
 
         $hierarchy = $this->clients->load();
 
         if (!$connection->ownerClientId->equals($managedBy) || !$this->authorization->isValidBinding($connection, $domain->ownerClientId, $hierarchy)) {
-            throw new InvalidArgumentException('The connection cannot be used for this domain.');
+            throw new UserError('errorConnectionNotUsable');
         }
 
         $existing = $this->bindings->findByDomainId($domainId);
 
         if ($existing !== null) {
             if (!$this->authorization->isSuperseded($existing, $domain->ownerClientId, $hierarchy)) {
-                throw new InvalidArgumentException('The domain already has a provider binding.');
+                throw new UserError('errorAlreadyBound');
             }
 
             // Left behind by the previous hosting provider after the domain
@@ -118,11 +118,11 @@ final readonly class BindDomain
 
         if ($zone === null) {
             if ($mode === BindingMode::Import) {
-                throw new InvalidArgumentException('The provider has no zone for this domain to import.');
+                throw new UserError('errorNoProviderZone');
             }
 
             if ($connection->externalAccountId === null) {
-                throw new InvalidArgumentException('The connection has no Cloudflare account selected.');
+                throw new UserError('errorConnectionNoAccount');
             }
 
             $zone = $client->createZone($connection->externalAccountId, $domain->name);

@@ -13,6 +13,11 @@ final readonly class Actor
     ) {
     }
 
+    public function isAdmin(): bool
+    {
+        return $this->type === ClientType::Admin;
+    }
+
     public function canAccessExtension(): bool
     {
         return match ($this->type) {

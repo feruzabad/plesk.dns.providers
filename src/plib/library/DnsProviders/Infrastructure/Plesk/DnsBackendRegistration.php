@@ -13,6 +13,7 @@ final readonly class DnsBackendRegistration
     private const SECTION = 'dnsConnector';
     private const ACTIVE_NAME = 'custom';
     private const SCRIPT_NAME = 'custom_script';
+    private const EXTENSION_COMMAND = '/usr/local/psa/bin/extension --exec %s dns-backend.php';
 
     public function __construct(
         private Zend_Db_Adapter_Abstract $db,
@@ -24,6 +25,14 @@ final readonly class DnsBackendRegistration
         pm_Bootstrap::init();
 
         return new self(pm_Bootstrap::getDbAdapter());
+    }
+
+    /**
+     * The command Plesk runs for this extension's backend.
+     */
+    public static function commandFor(string $extensionId): string
+    {
+        return sprintf(self::EXTENSION_COMMAND, $extensionId);
     }
 
     public function isCustomActive(): bool
@@ -42,9 +51,19 @@ final readonly class DnsBackendRegistration
         return $script !== '' && str_contains($script, '--exec ' . $extensionId . ' ');
     }
 
+    public function activeScript(): string
+    {
+        return $this->isCustomActive() ? $this->value(self::SCRIPT_NAME) : '';
+    }
+
     public function enable(string $script): void
     {
         pm_ApiCli::call('server_dns', ['--enable-custom-backend', $script]);
+    }
+
+    public function enableFor(string $extensionId): void
+    {
+        $this->enable(self::commandFor($extensionId));
     }
 
     public function disable(): void

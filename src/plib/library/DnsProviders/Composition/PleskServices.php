@@ -25,6 +25,7 @@ use PleskExt\DnsProviders\Domain\ClientId;
 use PleskExt\DnsProviders\Domain\ClientType;
 use PleskExt\DnsProviders\Extension;
 use PleskExt\DnsProviders\Infrastructure\Plesk\DatabaseSchema;
+use PleskExt\DnsProviders\Infrastructure\Plesk\DnsBackendRegistration;
 use PleskExt\DnsProviders\Infrastructure\Plesk\PleskRow;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskBindingRepository;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskClientRepository;
@@ -70,6 +71,11 @@ final class PleskServices
         $schema->ensure();
 
         return $schema;
+    }
+
+    public static function dnsBackend(): DnsBackendRegistration
+    {
+        return DnsBackendRegistration::fromPlesk();
     }
 
     public static function connections(): PleskConnectionRepository

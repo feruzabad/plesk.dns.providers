@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../autoload.php';
 
+use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Composition\PleskServices;
 use PleskExt\DnsProviders\Domain\BindingStatus;
 use PleskExt\DnsProviders\Domain\ConnectionId;
@@ -38,14 +39,17 @@ final class Modules_DnsProviders_Task_ImportZone extends pm_LongTask_Task
         } catch (Throwable $exception) {
             // Plesk shows the exception below the status message, so the
             // reason is kept apart from it for the extension's own pages.
-            $this->setParam(self::PARAM_FAILURE, $exception->getMessage());
+            $reason = $exception instanceof UserError
+                ? pm_Locale::lmsg($exception->messageKey, $exception->parameters)
+                : $exception->getMessage();
+            $this->setParam(self::PARAM_FAILURE, $reason);
             PleskLogger::error(sprintf(
                 'Import of the zone "%s" failed: %s',
                 $this->stringParam(self::PARAM_DOMAIN_NAME),
-                $exception->getMessage(),
+                $reason,
             ));
 
-            throw new pm_Exception($exception->getMessage());
+            throw new pm_Exception($reason);
         }
     }
 
@@ -117,7 +121,7 @@ final class Modules_DnsProviders_Task_ImportZone extends pm_LongTask_Task
         if ($result->binding->status === BindingStatus::Error) {
             return pm_Locale::lmsg('taskImportBoundSyncFailed', [
                 'domain' => $domain,
-                'error' => $result->binding->lastError ?? '',
+                'error' => $this->storedMessage($result->binding->lastError ?? ''),
             ]);
         }
 
@@ -126,6 +130,13 @@ final class Modules_DnsProviders_Task_ImportZone extends pm_LongTask_Task
             'added' => $result->added,
             'removed' => $result->removed,
         ]);
+    }
+
+    private function storedMessage(string $text): string
+    {
+        $key = UserError::storedKey($text);
+
+        return $key === null ? $text : pm_Locale::lmsg($key);
     }
 
     private function stringParam(string $name): string

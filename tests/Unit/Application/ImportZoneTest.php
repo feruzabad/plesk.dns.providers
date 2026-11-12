@@ -6,6 +6,7 @@ namespace PleskExt\DnsProviders\Tests\Unit\Application;
 
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
+use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Application\BindDomain;
 use PleskExt\DnsProviders\Application\ImportZone;
 use PleskExt\DnsProviders\Application\ProviderRegistry;
@@ -183,6 +184,30 @@ final class ImportZoneTest extends TestCase
         self::assertFalse($plan->isInSync());
     }
 
+    public function testKeepsPanelNameserverGlueOutOfTheImport(): void
+    {
+        $panel = new InMemoryPanelZone(
+            RecordFactory::ns('example.com', 'ns1.example.com'),
+            RecordFactory::a('ns1.example.com', '203.0.113.1'),
+            RecordFactory::a('old.example.com', '203.0.113.2'),
+        );
+        $provider = [RecordFactory::a('www.example.com', '192.0.2.10')];
+
+        $plan = $this->importZone($panel, $provider)
+            ->plan($this->admin(), DomainId::fromInt(10), $this->connectionId(), false);
+
+        self::assertSame(['old.example.com'], $this->names($plan->toRemove), 'Glue for the apex NS is infrastructure.');
+
+        $result = $this->importZone($panel, $provider)->import($this->admin(), DomainId::fromInt(10), $this->connectionId(), false);
+
+        self::assertTrue($result->isBound());
+        self::assertSame(['remove A old.example.com', 'add A www.example.com'], $panel->log);
+        self::assertContains(
+            'A ns1.example.com',
+            $this->describe($panel->load($this->zone)->records),
+        );
+    }
+
     public function testReportsProgressAfterEveryWrittenRecord(): void
     {
         $panel = new InMemoryPanelZone(RecordFactory::a('old.example.com', '203.0.113.1'));
@@ -248,7 +273,8 @@ final class ImportZoneTest extends TestCase
             $import->import($this->admin(), DomainId::fromInt(10), $this->connectionId(), false);
             self::fail('A bound domain must not be imported.');
         } catch (InvalidArgumentException $exception) {
-            self::assertSame('The domain already has a provider binding.', $exception->getMessage());
+            self::assertInstanceOf(UserError::class, $exception);
+            self::assertSame('errorAlreadyBound', $exception->messageKey);
         }
 
         self::assertSame([], $panel->log, 'The panel zone must not be touched.');

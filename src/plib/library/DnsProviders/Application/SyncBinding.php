@@ -6,6 +6,7 @@ namespace PleskExt\DnsProviders\Application;
 
 use DateTimeImmutable;
 use InvalidArgumentException;
+use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Domain\Actor;
 use PleskExt\DnsProviders\Domain\ApplyResult;
 use PleskExt\DnsProviders\Domain\BindingAuthorization;
@@ -29,6 +30,11 @@ use PleskExt\DnsProviders\Port\ZoneLock;
 
 final readonly class SyncBinding
 {
+    private const NOTE_SYNC_RUNNING = UserError::STORED_PREFIX . 'noteSyncRunning';
+    private const NOTE_DNS_DISABLED = UserError::STORED_PREFIX . 'noteDnsDisabled';
+    private const NOTE_PROVIDER_ZONE_MISSING = UserError::STORED_PREFIX . 'noteProviderZoneMissing';
+    private const NOTE_ORPHANED = UserError::STORED_PREFIX . 'noteOrphaned';
+
     public function __construct(
         private ProviderRegistry $providers,
         private ConnectionRepository $connections,
@@ -47,23 +53,23 @@ final readonly class SyncBinding
     public function syncAsActor(Actor $actor, DomainId $domainId, string $trigger = 'manual'): DomainBinding
     {
         if (!$actor->canAccessExtension()) {
-            throw new InvalidArgumentException('The current account cannot synchronize domains.');
+            throw new UserError('errorSynchronizeDomains');
         }
 
         $binding = $this->bindings->findByDomainId($domainId);
 
         if ($binding === null) {
-            throw new InvalidArgumentException('The domain is not bound to a provider.');
+            throw new UserError('errorNotBound');
         }
 
         if (!$binding->managedByClientId->equals($actor->clientId)) {
-            throw new InvalidArgumentException('The binding belongs to another account.');
+            throw new UserError('errorOtherAccount');
         }
 
         $domain = $this->domains->find($domainId);
 
         if ($domain === null) {
-            throw new InvalidArgumentException('The Plesk domain was not found.');
+            throw new UserError('errorDomainNotFound');
         }
 
         return $this->sync($binding, $domain, $trigger);
@@ -99,7 +105,7 @@ final readonly class SyncBinding
     public function providerZoneAsActor(Actor $actor, DomainId $domainId): ?ProviderZone
     {
         if (!$actor->canAccessExtension()) {
-            throw new InvalidArgumentException('The current account cannot inspect domains.');
+            throw new UserError('errorInspectDomains');
         }
 
         $binding = $this->bindings->findByDomainId($domainId);
@@ -123,7 +129,7 @@ final readonly class SyncBinding
     private function sync(DomainBinding $binding, PleskDomain $domain, string $trigger): DomainBinding
     {
         if (!$this->lock->acquire($binding->zoneName)) {
-            $message = 'Another synchronization is already running for this zone.';
+            $message = self::NOTE_SYNC_RUNNING;
 
             return $this->saveAndRecord(
                 $binding->withStatus(BindingStatus::Error, $message),
@@ -144,7 +150,7 @@ final readonly class SyncBinding
     private function syncLocked(DomainBinding $binding, PleskDomain $domain, string $trigger): DomainBinding
     {
         if (!$domain->dnsEnabled) {
-            $message = 'The Plesk DNS zone is disabled.';
+            $message = self::NOTE_DNS_DISABLED;
 
             return $this->saveAndRecord(
                 $binding->withStatus(BindingStatus::Disabled, $message),
@@ -171,7 +177,7 @@ final readonly class SyncBinding
             $providerZone = $client->findZone($binding->zoneName, $connection->externalAccountId);
 
             if ($providerZone === null) {
-                $message = 'The provider zone was not found.';
+                $message = self::NOTE_PROVIDER_ZONE_MISSING;
 
                 return $this->saveAndRecord(
                     $binding->withStatus(BindingStatus::Error, $message),
@@ -182,7 +188,10 @@ final readonly class SyncBinding
                 );
             }
 
-            $result = $client->applyRecords($providerZone, $this->dnsZones->load($binding->zoneName, $this->proxyPolicy($binding))->records);
+            $desired = $this->dnsZones->load($binding->zoneName, $this->proxyPolicy($binding))->records
+                ->withoutNameserverGlue($binding->zoneName)
+                ->withoutApexNameservers($binding->zoneName);
+            $result = $client->applyRecords($providerZone, $desired);
             $status = $providerZone->isActive() ? BindingStatus::Active : BindingStatus::Pending;
             $lastError = null;
 
@@ -207,7 +216,7 @@ final readonly class SyncBinding
                 $lastError,
             );
         } catch (ProviderException|InvalidArgumentException $exception) {
-            $message = $exception->getMessage();
+            $message = $exception instanceof UserError ? $exception->storedMessage() : $exception->getMessage();
 
             return $this->saveAndRecord(
                 $binding->withStatus(BindingStatus::Error, $message),
@@ -251,7 +260,7 @@ final readonly class SyncBinding
     {
         return $this->bindings->save($binding->withStatus(
             BindingStatus::Orphaned,
-            'The domain is no longer hosted by the connection owner.',
+            self::NOTE_ORPHANED,
         ));
     }
 }

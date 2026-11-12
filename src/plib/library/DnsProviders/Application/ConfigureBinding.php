@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace PleskExt\DnsProviders\Application;
 
-use InvalidArgumentException;
+use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Domain\Actor;
 use PleskExt\DnsProviders\Domain\DomainBinding;
 use PleskExt\DnsProviders\Domain\DomainId;
@@ -50,7 +50,7 @@ final readonly class ConfigureBinding
         $bindingId = $binding->id;
 
         if ($bindingId === null) {
-            throw new InvalidArgumentException('The binding was not found.');
+            throw new UserError('errorBindingNotFound');
         }
 
         $stored = [];
@@ -69,13 +69,13 @@ final readonly class ConfigureBinding
     private function managedBinding(Actor $actor, DomainId $domainId): DomainBinding
     {
         if (!$actor->canAccessExtension()) {
-            throw new InvalidArgumentException('The current account cannot configure domains.');
+            throw new UserError('errorConfigureDomains');
         }
 
         $binding = $this->bindings->findByDomainId($domainId);
 
         if ($binding === null || !$binding->managedByClientId->equals($actor->clientId)) {
-            throw new InvalidArgumentException('The binding was not found.');
+            throw new UserError('errorBindingNotFound');
         }
 
         return $binding;
@@ -87,13 +87,17 @@ final readonly class ConfigureBinding
     private function hosts(DomainBinding $binding): array
     {
         $choices = $binding->id === null ? [] : $this->recordProxy->choices($binding->id);
-        $withChoices = $this->dnsZones->load($binding->zoneName, new ProxyPolicy($binding->proxyWebRecords, $choices));
+        $withChoices = $this->dnsZones->load($binding->zoneName, new ProxyPolicy($binding->proxyWebRecords, $choices))->records
+            ->withoutNameserverGlue($binding->zoneName)
+            ->withoutApexNameservers($binding->zoneName);
         // Loaded once more with everything proxied: a name that still comes
         // back unproxied is one that mail or name service depends on.
-        $allProxied = $this->dnsZones->load($binding->zoneName, new ProxyPolicy(true));
+        $allProxied = $this->dnsZones->load($binding->zoneName, new ProxyPolicy(true))->records
+            ->withoutNameserverGlue($binding->zoneName)
+            ->withoutApexNameservers($binding->zoneName);
         $protected = [];
 
-        foreach ($allProxied->records as $record) {
+        foreach ($allProxied as $record) {
             if ($record->type()->isProxyable() && !$record->options->boolOr('proxied', false)) {
                 $protected[$record->name->value] = true;
             }
@@ -102,7 +106,7 @@ final readonly class ConfigureBinding
         $records = [];
         $proxied = [];
 
-        foreach ($withChoices->records as $record) {
+        foreach ($withChoices as $record) {
             if (!$record->type()->isProxyable()) {
                 continue;
             }

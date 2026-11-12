@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace PleskExt\DnsProviders\Application;
 
-use InvalidArgumentException;
+use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Domain\Actor;
 use PleskExt\DnsProviders\Domain\ClientId;
 use PleskExt\DnsProviders\Domain\ConnectionId;
@@ -32,18 +32,18 @@ final readonly class AddConnection
         ?string $accountId = null,
     ): ProviderConnection {
         if (!$actor->canAccessExtension()) {
-            throw new InvalidArgumentException('The current account cannot manage DNS provider connections.');
+            throw new UserError('errorManageConnections');
         }
 
         $label = trim($label);
         $apiToken = trim($apiToken);
 
         if ($label === '') {
-            throw new InvalidArgumentException('A connection label is required.');
+            throw new UserError('errorLabelRequired');
         }
 
         if ($apiToken === '') {
-            throw new InvalidArgumentException('A provider API token is required.');
+            throw new UserError('errorTokenRequired');
         }
 
         $providerId = ProviderId::fromString('cloudflare');
@@ -85,7 +85,7 @@ final readonly class AddConnection
             $account = $accounts->find(ProviderAccountId::fromString(trim($accountId)));
 
             if ($account === null) {
-                throw new InvalidArgumentException('The selected Cloudflare account is not available to this token.');
+                throw new UserError('errorAccountUnavailable');
             }
 
             return $account;
@@ -95,6 +95,6 @@ final readonly class AddConnection
             return $accounts->all()[0];
         }
 
-        throw new InvalidArgumentException('The token can access multiple Cloudflare accounts; specify an account ID.');
+        throw new UserError('errorAccountAmbiguous');
     }
 }

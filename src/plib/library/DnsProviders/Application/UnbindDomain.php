@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace PleskExt\DnsProviders\Application;
 
-use InvalidArgumentException;
+use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Domain\Actor;
 use PleskExt\DnsProviders\Domain\DomainBinding;
 use PleskExt\DnsProviders\Domain\DomainId;
@@ -32,7 +32,7 @@ final readonly class UnbindDomain
     public function unbind(Actor $actor, DomainId $domainId, bool $deleteProviderZone = false): bool
     {
         if (!$actor->canAccessExtension()) {
-            throw new InvalidArgumentException('The current account cannot unbind domains.');
+            throw new UserError('errorUnbindDomains');
         }
 
         $binding = $this->bindings->findByDomainId($domainId);
@@ -42,7 +42,7 @@ final readonly class UnbindDomain
         }
 
         if (!$binding->managedByClientId->equals($actor->clientId)) {
-            throw new InvalidArgumentException('The binding belongs to another account.');
+            throw new UserError('errorOtherAccount');
         }
 
         if ($deleteProviderZone) {
@@ -59,7 +59,7 @@ final readonly class UnbindDomain
         $connection = $this->connections->find($binding->connectionId);
 
         if ($connection === null) {
-            throw new InvalidArgumentException('The provider zone cannot be deleted: the connection no longer exists.');
+            throw new UserError('errorZoneDeleteNoConnection');
         }
 
         $client = $this->providers->get($connection->providerId)->create(
@@ -76,9 +76,7 @@ final readonly class UnbindDomain
         if (!$zone->id->equals($binding->providerZoneId)) {
             // The zone was deleted and created again outside the extension.
             // It is not the zone this binding managed.
-            throw new InvalidArgumentException(
-                'The provider zone was not deleted: it is not the zone this domain was bound to.',
-            );
+            throw new UserError('errorZoneChanged');
         }
 
         $client->deleteZone($zone);

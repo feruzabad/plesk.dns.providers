@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace PleskExt\DnsProviders\Application;
 
-use InvalidArgumentException;
+use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Domain\Actor;
 use PleskExt\DnsProviders\Domain\ConnectionId;
 use PleskExt\DnsProviders\Port\BindingRepository;
@@ -45,10 +45,7 @@ final readonly class RemoveConnection
         $bound = $this->bindings->countByConnection($connectionId);
 
         if ($bound > 0) {
-            throw new InvalidArgumentException(sprintf(
-                'The connection is still used by %d domain(s). Unbind them first.',
-                $bound,
-            ));
+            throw new UserError('errorConnectionInUse', ['count' => $bound]);
         }
 
         $this->pendingBindings->deleteForConnection($connectionId);
@@ -59,14 +56,14 @@ final readonly class RemoveConnection
     private function ownedConnection(Actor $actor, ConnectionId $connectionId): void
     {
         if (!$actor->canAccessExtension()) {
-            throw new InvalidArgumentException('The current account cannot manage DNS provider connections.');
+            throw new UserError('errorManageConnections');
         }
 
         $connection = $this->connections->find($connectionId);
 
         // Another account's connection is reported exactly like a missing one.
         if ($connection === null || !$connection->ownerClientId->equals($actor->clientId)) {
-            throw new InvalidArgumentException('The provider connection was not found.');
+            throw new UserError('errorConnectionNotFound');
         }
     }
 }

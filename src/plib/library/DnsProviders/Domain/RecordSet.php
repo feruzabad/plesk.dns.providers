@@ -92,6 +92,46 @@ final class RecordSet implements Countable, IteratorAggregate
         ));
     }
 
+    /**
+     * Address records that Plesk created as glue for its own apex name
+     * servers. They cannot be deleted while the apex NS records point at
+     * them, and the provider has its own name servers.
+     */
+    public function withoutNameserverGlue(ZoneName $zone): self
+    {
+        $targets = $this->apexNameserverNames($zone);
+
+        if ($targets === []) {
+            return $this;
+        }
+
+        $lookup = array_fill_keys($targets, true);
+
+        return new self(array_filter(
+            $this->records,
+            static fn (Record $record): bool => !(
+                ($record instanceof ARecord || $record instanceof AaaaRecord)
+                && array_key_exists($record->name->value, $lookup)
+            )
+        ));
+    }
+
+    /**
+     * @return list<string> the target names of the apex NS records
+     */
+    public function apexNameserverNames(ZoneName $zone): array
+    {
+        $names = [];
+
+        foreach ($this->records as $record) {
+            if ($record instanceof NsRecord && $zone->isApexOf($record->name)) {
+                $names[$record->nameserver->value] = true;
+            }
+        }
+
+        return array_keys($names);
+    }
+
     public function contains(Record $record): bool
     {
         return array_key_exists($record->identityKey(), $this->records);

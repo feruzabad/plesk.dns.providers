@@ -6,11 +6,14 @@ namespace PleskExt\DnsProviders\Infrastructure\Plesk\Repository;
 
 use InvalidArgumentException;
 use PleskExt\DnsProviders\Domain\Record;
+use PleskExt\DnsProviders\Domain\TxtRecord;
 use PleskExt\DnsProviders\Domain\ZoneName;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Dns\PleskDnsCliArguments;
 use PleskExt\DnsProviders\Port\DnsZoneWriter;
 use PleskExt\DnsProviders\Port\Exception\ZoneWriteFailed;
 use pm_ApiCli;
+use pm_Dns_Record;
+use pm_Domain;
 use Throwable;
 
 /**
@@ -26,7 +29,59 @@ final class PleskDnsZoneWriter implements DnsZoneWriter
 
     public function remove(ZoneName $zone, Record $record): void
     {
-        $this->run('--del', $zone, $record, []);
+        try {
+            $this->run('--del', $zone, $record, []);
+        } catch (ZoneWriteFailed $exception) {
+            // The dns CLI cannot find a TXT value that ends with "-" (a DKIM
+            // key record uses "o=-"). Plesk's record API removes it by ID and
+            // still goes through Plesk's DNS manager.
+            if ($record instanceof TxtRecord && $this->removeTxtByRecordApi($zone, $record)) {
+                return;
+            }
+
+            throw $exception;
+        }
+    }
+
+    private function removeTxtByRecordApi(ZoneName $zone, TxtRecord $record): bool
+    {
+        try {
+            $dnsZone = pm_Domain::getByName($zone->value)->getDnsZone();
+        } catch (Throwable) {
+            return false;
+        }
+
+        $host = $record->name->value . '.';
+        $match = null;
+
+        foreach ($dnsZone->getRecords() as $candidate) {
+            if (!$candidate instanceof pm_Dns_Record) {
+                continue;
+            }
+
+            if ($candidate->getType() !== 'TXT' || $candidate->getHost() !== $host || $candidate->getValue() !== $record->text) {
+                continue;
+            }
+
+            if ($match !== null) {
+                // Two records with the same value: do not guess.
+                return false;
+            }
+
+            $match = $candidate;
+        }
+
+        if ($match === null) {
+            return false;
+        }
+
+        try {
+            $match->remove();
+
+            return true;
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     /**

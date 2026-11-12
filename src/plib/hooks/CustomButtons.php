@@ -20,6 +20,9 @@ final class Modules_DnsProviders_CustomButtons extends pm_Hook_CustomButtons
     public function getButtons(): array
     {
         $icon = pm_Context::getBaseUrl() . 'images/dns-provider.svg';
+        // The navigation has a dark background; the blue icon nearly vanishes
+        // there. The white version is drawn thicker for the 16-pixel slot.
+        $navigationIcon = pm_Context::getBaseUrl() . 'images/dns-provider-nav.svg';
         $domainButton = [
             'title' => pm_Locale::lmsg('buttonTitle'),
             'description' => pm_Locale::lmsg('buttonHint'),
@@ -32,7 +35,7 @@ final class Modules_DnsProviders_CustomButtons extends pm_Hook_CustomButtons
         $navigation = [
             'title' => pm_Locale::lmsg('navTitle'),
             'description' => pm_Locale::lmsg('navHint'),
-            'icon' => $icon,
+            'icon' => $navigationIcon,
             'link' => pm_Context::getBaseUrl(),
             'visibility' => [$this, 'isVisible'],
         ];

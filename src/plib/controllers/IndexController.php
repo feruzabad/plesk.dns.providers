@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../library/autoload.php';
 
+use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Domain\AaaaRecord;
 use PleskExt\DnsProviders\Domain\Actor;
 use PleskExt\DnsProviders\Domain\ARecord;
@@ -16,6 +17,7 @@ use PleskExt\DnsProviders\Domain\PendingBinding;
 use PleskExt\DnsProviders\Domain\ProxyHost;
 use PleskExt\DnsProviders\Domain\Record;
 use PleskExt\DnsProviders\Domain\ZoneImportPlan;
+use PleskExt\DnsProviders\Extension;
 use PleskExt\DnsProviders\Composition\PleskServices;
 
 final class IndexController extends pm_Controller_Action
@@ -40,15 +42,25 @@ final class IndexController extends pm_Controller_Action
         $this->view->assign('pageTitle', self::lmsg('title'));
         $this->view->assign('baseUrl', pm_Context::getBaseUrl());
         $this->view->assign('actionUrl', $this->actionUrl(''));
-        $this->view->assign('tabs', [
+        $tabs = [
             ['title' => self::lmsg('tabDomains'), 'action' => 'index'],
             ['title' => self::lmsg('tabConnections'), 'action' => 'connections'],
-        ]);
+        ];
+
+        if ($actor->isAdmin()) {
+            // The DNS backend is a server-wide setting; only an administrator
+            // can change it.
+            $tabs[] = ['title' => self::lmsg('tabSetup'), 'action' => 'setup'];
+        }
+
+        $this->view->assign('tabs', $tabs);
     }
 
     public function indexAction(): void
     {
         $this->view->assign('list', $this->domainList());
+        $this->view->assign('backendWarning', $this->backendWarning());
+        $this->view->assign('canConfigureBackend', $this->actor()->isAdmin());
     }
 
     public function indexDataAction(): void
@@ -64,6 +76,55 @@ final class IndexController extends pm_Controller_Action
     public function connectionsDataAction(): void
     {
         $this->json($this->connectionList()->fetchData());
+    }
+
+    public function setupAction(): void
+    {
+        if (!$this->actor()->isAdmin()) {
+            throw new pm_Exception(self::lmsg('permissionDenied'));
+        }
+
+        $backend = PleskServices::dnsBackend();
+        $active = $backend->isCustomActive();
+        $owned = $backend->isOwnedBy(Extension::ID);
+        $form = null;
+
+        if (!$active) {
+            $form = new pm_Form_Simple();
+            $form->addControlButtons([
+                'sendTitle' => self::lmsg('setupButton'),
+                'cancelLink' => $this->actionUrl('index'),
+            ]);
+
+            if ($this->isPost() && $form->isValid($this->post())) {
+                try {
+                    // Checked again after the POST: another integration may
+                    // have claimed the backend while this page was open.
+                    if ($backend->isCustomActive()) {
+                        pm_View_Status::addError(self::lmsg('setupOwnedByOther'));
+                    } else {
+                        $backend->enableFor(Extension::ID);
+                        pm_View_Status::addInfo(self::lmsg('setupDone'));
+                    }
+                } catch (Throwable $exception) {
+                    pm_View_Status::addError($this->userMessage($exception));
+                }
+
+                $this->json(['redirect' => $this->actionUrl('setup')]);
+
+                return;
+            }
+        }
+
+        $state = match (true) {
+            !$active => 'not-enabled',
+            $owned => 'owned',
+            default => 'other',
+        };
+
+        $this->view->assign('backendState', $state);
+        $this->view->assign('backendScript', $backend->activeScript());
+        $this->view->assign('form', $form);
     }
 
     public function connectionAction(): void
@@ -100,7 +161,7 @@ final class IndexController extends pm_Controller_Action
                 pm_View_Status::addInfo(self::lmsg('connectionSaved', ['label' => $connection->label]));
                 $this->json(['redirect' => $this->actionUrl('connections')]);
             } catch (Throwable $exception) {
-                pm_View_Status::addError($exception->getMessage());
+                pm_View_Status::addError($this->userMessage($exception));
             }
         }
 
@@ -134,6 +195,7 @@ final class IndexController extends pm_Controller_Action
                 'description' => self::lmsg('fieldProxyDefaultHint'),
             ]);
             $form->addControlButtons([
+                'sendTitle' => self::lmsg('bindButton'),
                 'cancelLink' => pm_Context::getBaseUrl(),
             ]);
 
@@ -150,14 +212,14 @@ final class IndexController extends pm_Controller_Action
                     $binding = PleskServices::syncBinding()->syncAsActor($actor, $domainId);
 
                     if ($binding->status === BindingStatus::Error) {
-                        pm_View_Status::addError($binding->lastError ?? self::lmsg('bindFirstSyncFailed'));
+                        pm_View_Status::addError($this->storedMessageOr($binding->lastError, 'bindFirstSyncFailed'));
                     } else {
                         pm_View_Status::addInfo(self::lmsg('bindDone'));
                     }
 
                     $this->json(['redirect' => pm_Context::getBaseUrl()]);
                 } catch (Throwable $exception) {
-                    pm_View_Status::addError($exception->getMessage());
+                    pm_View_Status::addError($this->userMessage($exception));
                 }
             }
         }
@@ -247,7 +309,7 @@ final class IndexController extends pm_Controller_Action
                 PleskServices::importZone()->plan($actor, $domainId, $connectionId, $proxy);
                 $this->startImport($actor, $domainId, $domainOptions[(string) $domainId->value] ?? '', $connectionId, $proxy);
             } catch (Throwable $exception) {
-                pm_View_Status::addError($exception->getMessage());
+                pm_View_Status::addError($this->userMessage($exception));
                 $this->json(['redirect' => $previewUrl]);
 
                 return;
@@ -274,7 +336,7 @@ final class IndexController extends pm_Controller_Action
             $this->view->assign('list', $this->importPlanList($plan));
             $this->view->assign('pageTitle', self::lmsg('importPreviewTitle', ['domain' => $domainOptions[$domainParam]]));
         } catch (Throwable $exception) {
-            pm_View_Status::addError($exception->getMessage());
+            pm_View_Status::addError($this->userMessage($exception));
             $this->view->assign('form', null);
         }
     }
@@ -368,15 +430,18 @@ final class IndexController extends pm_Controller_Action
             }
         }
 
+        $creationFailure = $binding === null
+            ? ($this->creationFailures($actor)[$domain->name->value] ?? null)
+            : null;
+
         $this->view->assign('domain', $domain);
         $this->view->assign('binding', $binding);
         $this->view->assign('bindingStatus', $binding === null ? '' : $this->statusLabel($hosted ? $binding->status : BindingStatus::Orphaned));
+        $this->view->assign('lastError', $binding === null ? '' : $this->storedMessage($binding->lastError));
         $this->view->assign('hosted', $hosted);
         $this->view->assign('replacesPreviousBinding', $replacesPreviousBinding);
-        $this->view->assign(
-            'creationFailure',
-            $binding === null ? ($this->creationFailures($actor)[$domain->name->value] ?? null) : null,
-        );
+        $this->view->assign('creationFailure', $creationFailure);
+        $this->view->assign('creationFailureError', $creationFailure === null ? '' : $this->storedMessage($creationFailure->error));
         $this->view->assign('connection', $connection);
         $this->view->assign('providerZone', $providerZone);
         $this->view->assign('runList', $binding !== null && $hosted ? $this->syncRunList($domainId) : null);
@@ -417,12 +482,12 @@ final class IndexController extends pm_Controller_Action
             $binding = PleskServices::syncBinding()->syncAsActor($this->actor(), $domainId);
 
             if ($binding->status === BindingStatus::Error) {
-                pm_View_Status::addError($binding->lastError ?? self::lmsg('syncFailed'));
+                pm_View_Status::addError($this->storedMessageOr($binding->lastError, 'syncFailed'));
             } else {
                 pm_View_Status::addInfo(self::lmsg('syncDone'));
             }
         } catch (Throwable $exception) {
-            pm_View_Status::addError($exception->getMessage());
+            pm_View_Status::addError($this->userMessage($exception));
         }
 
         $this->json(['redirect' => $this->domainUrl($domainId)]);
@@ -464,12 +529,12 @@ final class IndexController extends pm_Controller_Action
             $binding = PleskServices::syncBinding()->syncAsActor($this->actor(), $domainId);
 
             if ($binding->status === BindingStatus::Error) {
-                pm_View_Status::addError($binding->lastError ?? self::lmsg('proxySavedSyncFailed'));
+                pm_View_Status::addError($this->storedMessageOr($binding->lastError, 'proxySavedSyncFailed'));
             } else {
                 pm_View_Status::addInfo(self::lmsg('proxySaved'));
             }
         } catch (Throwable $exception) {
-            pm_View_Status::addError($exception->getMessage());
+            pm_View_Status::addError($this->userMessage($exception));
         }
 
         $this->json(['redirect' => $this->domainUrl($domainId)]);
@@ -494,7 +559,7 @@ final class IndexController extends pm_Controller_Action
             PleskServices::unbindDomain()->unbind($this->actor(), $domainId, $deleteZone);
             pm_View_Status::addInfo(self::lmsg($deleteZone ? 'unboundZoneDeleted' : 'unboundZoneKept'));
         } catch (Throwable $exception) {
-            pm_View_Status::addError($exception->getMessage());
+            pm_View_Status::addError($this->userMessage($exception));
             $this->json(['redirect' => $this->domainUrl($domainId)]);
 
             return;
@@ -537,7 +602,7 @@ final class IndexController extends pm_Controller_Action
                     PleskServices::removeConnection()->remove($actor, $connectionId);
                     pm_View_Status::addInfo(self::lmsg('connectionRemoved', ['label' => $connection->label]));
                 } catch (Throwable $exception) {
-                    pm_View_Status::addError($exception->getMessage());
+                    pm_View_Status::addError($this->userMessage($exception));
                 }
 
                 $this->json(['redirect' => $this->actionUrl('connections')]);
@@ -570,10 +635,10 @@ final class IndexController extends pm_Controller_Action
             $import = $binding === null ? ($imports[$domain->id->value] ?? null) : null;
             $failure = $binding === null ? ($failures[$domain->name->value] ?? null) : null;
             [$status, $error] = match (true) {
-                $binding !== null => [$this->statusLabel($binding->status), $binding->lastError ?? ''],
+                $binding !== null => [$this->statusLabel($binding->status), $this->storedMessage($binding->lastError)],
                 $import !== null && $import['running'] => [self::lmsg('importRunning', ['progress' => $import['progress']]), ''],
                 $import !== null => [self::lmsg('importFailed'), $import['message']],
-                $failure !== null => [self::lmsg('setupFailed'), $failure->error ?? ''],
+                $failure !== null => [self::lmsg('setupFailed'), $this->storedMessage($failure->error)],
                 default => ['', ''],
             };
 
@@ -682,7 +747,7 @@ final class IndexController extends pm_Controller_Action
                 'deleted' => (string) $run->deleted,
                 'unchanged' => (string) $run->unchanged,
                 'failures' => (string) $run->failures,
-                'error' => $run->error ?? '',
+                'error' => $this->storedMessage($run->error),
             ];
         }
 
@@ -858,6 +923,28 @@ final class IndexController extends pm_Controller_Action
         return self::lmsg('status_' . $status->value);
     }
 
+    /**
+     * Why DNS changes are not reaching this extension, or null when they are.
+     */
+    private function backendWarning(): ?string
+    {
+        try {
+            $backend = PleskServices::dnsBackend();
+
+            if (!$backend->isCustomActive()) {
+                return 'backendWarningNotEnabled';
+            }
+
+            if (!$backend->isOwnedBy(Extension::ID)) {
+                return 'backendWarningOther';
+            }
+        } catch (Throwable) {
+            // The domain list must not depend on the server's DNS settings.
+        }
+
+        return null;
+    }
+
     private function connectionLabel(DomainBinding $binding, ?string $label): string
     {
         return $label ?? $binding->connectionId->value;
@@ -876,6 +963,44 @@ final class IndexController extends pm_Controller_Action
     private function actionUrl(string $action): string
     {
         return pm_Context::getBaseUrl() . 'index.php/index/' . $action;
+    }
+
+    /**
+     * A failure from the application layer in the panel's language. Provider
+     * and Plesk errors are already text and are shown as they are.
+     */
+    private function userMessage(Throwable $exception): string
+    {
+        if ($exception instanceof UserError) {
+            return self::lmsg($exception->messageKey, $exception->parameters);
+        }
+
+        return $this->storedMessage($exception->getMessage());
+    }
+
+    /**
+     * Text that was stored by an earlier request: a message key is translated,
+     * anything else is final.
+     */
+    private function storedMessage(?string $text): string
+    {
+        if ($text === null || $text === '') {
+            return '';
+        }
+
+        $key = UserError::storedKey($text);
+
+        return $key === null ? $text : self::lmsg($key);
+    }
+
+    /**
+     * A stored message, or the given message when nothing was stored.
+     */
+    private function storedMessageOr(?string $text, string $emptyKey): string
+    {
+        $message = $this->storedMessage($text);
+
+        return $message === '' ? self::lmsg($emptyKey) : $message;
     }
 
     private function escape(string $value): string

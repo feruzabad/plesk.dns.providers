@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PleskExt\DnsProviders\Tests\Unit\Domain;
 
 use PHPUnit\Framework\TestCase;
+use PleskExt\DnsProviders\Domain\AaaaRecord;
 use PleskExt\DnsProviders\Domain\ARecord;
 use PleskExt\DnsProviders\Domain\DomainName;
 use PleskExt\DnsProviders\Domain\IpAddress;
@@ -77,6 +78,31 @@ final class RecordSetDiffTest extends TestCase
         }
 
         self::assertSame(['NS sub.example.com', 'A example.com'], $names);
+    }
+
+    public function testNameserverGlueIsExcludedWithTheApexNameservers(): void
+    {
+        $zone = ZoneName::fromString('example.com');
+        $set = RecordSet::fromRecords(
+            new NsRecord(RecordName::fromString('example.com'), Ttl::auto(), DomainName::fromString('ns1.example.com')),
+            $this->a('ns1.example.com', '192.0.2.1'),
+            new AaaaRecord(
+                RecordName::fromString('ns1.example.com'),
+                Ttl::auto(),
+                IpAddress::fromString('2001:db8::1'),
+            ),
+            $this->a('www.example.com', '192.0.2.2'),
+        );
+
+        self::assertSame(['ns1.example.com'], $set->apexNameserverNames($zone));
+
+        $names = [];
+
+        foreach ($set->withoutNameserverGlue($zone) as $record) {
+            $names[] = $record->type()->value . ' ' . $record->name->value;
+        }
+
+        self::assertSame(['NS example.com', 'A www.example.com'], $names);
     }
 
     private function a(string $name, string $ip, ?Ttl $ttl = null, bool $proxied = false): ARecord

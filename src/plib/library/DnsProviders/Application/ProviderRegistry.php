@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace PleskExt\DnsProviders\Application;
 
-use InvalidArgumentException;
+use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Domain\ProviderId;
 use PleskExt\DnsProviders\Port\ProviderFactory;
 
@@ -25,7 +25,7 @@ final class ProviderRegistry
     public function get(ProviderId $providerId): ProviderFactory
     {
         if (!array_key_exists($providerId->value, $this->factories)) {
-            throw new InvalidArgumentException(sprintf('Provider "%s" is not registered.', $providerId->value));
+            throw new UserError('errorProviderUnknown', ['provider' => $providerId->value]);
         }
 
         return $this->factories[$providerId->value];

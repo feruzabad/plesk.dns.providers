@@ -29,7 +29,7 @@ $section = fn (string $title): string => sprintf(
                 <?= $row('fieldProviderZone', $this->binding->zoneName->value) ?>
                 <?= $row('fieldStatus', $this->bindingStatus) ?>
                 <?= $row('fieldProxyState', $this->lmsg($this->binding->proxyWebRecords ? 'yes' : 'no')) ?>
-                <?= $row('fieldLastError', $this->binding->lastError ?? '') ?>
+                <?= $row('fieldLastError', $this->lastError) ?>
                 <?= $row('fieldLastSynced', $this->binding->lastSyncedAt?->format('Y-m-d H:i:s') ?? $this->lmsg('never')) ?>
             <?php else: ?>
                 <?= $row('fieldStatus', $this->lmsg('notBound')) ?>
@@ -81,7 +81,7 @@ $section = fn (string $title): string => sprintf(
                 'date' => $this->creationFailure->failedAt?->format('Y-m-d H:i:s') ?? '',
             ])) ?>
         </p>
-        <p><strong><?= $this->escape($this->creationFailure->error ?? '') ?></strong></p>
+        <p><strong><?= $this->escape($this->creationFailureError) ?></strong></p>
     <?php endif; ?>
     <p>
         <a href="<?= $this->escape($this->actionUrl) ?>bind?domain_id=<?= (int) $this->domain->id->value ?>"><?= $this->escape($this->lmsg('toolBind')) ?></a>

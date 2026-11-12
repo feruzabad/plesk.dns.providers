@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace PleskExt\DnsProviders\Application;
 
 use Closure;
-use InvalidArgumentException;
+use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Domain\Actor;
 use PleskExt\DnsProviders\Domain\BindingAuthorization;
 use PleskExt\DnsProviders\Domain\BindingMode;
@@ -132,36 +132,36 @@ final readonly class ImportZone
     private function authorize(Actor $actor, DomainId $domainId, ConnectionId $connectionId): array
     {
         if (!$actor->canAccessExtension()) {
-            throw new InvalidArgumentException('The current account cannot import zones.');
+            throw new UserError('errorImportZones');
         }
 
         $domain = $this->domains->find($domainId);
 
         if ($domain === null) {
-            throw new InvalidArgumentException('The Plesk domain was not found.');
+            throw new UserError('errorDomainNotFound');
         }
 
         $connection = $this->connections->find($connectionId);
 
         if ($connection === null) {
-            throw new InvalidArgumentException('The provider connection was not found.');
+            throw new UserError('errorConnectionNotFound');
         }
 
         $hierarchy = $this->clients->load();
 
         if (!$this->authorization->canBind($actor, $connection, $domain->ownerClientId, $hierarchy)) {
-            throw new InvalidArgumentException('The connection cannot be used for this domain.');
+            throw new UserError('errorConnectionNotUsable');
         }
 
         if (!$domain->dnsEnabled) {
-            throw new InvalidArgumentException('The domain does not have an active Plesk DNS zone.');
+            throw new UserError('errorDnsZoneMissing');
         }
 
         $existing = $this->bindings->findByDomainId($domainId);
 
         // A binding left by a previous hosting provider is replaced on bind.
         if ($existing !== null && !$this->authorization->isSuperseded($existing, $domain->ownerClientId, $hierarchy)) {
-            throw new InvalidArgumentException('The domain already has a provider binding.');
+            throw new UserError('errorAlreadyBound');
         }
 
         $client = $this->providers->get($connection->providerId)->create(
@@ -182,11 +182,13 @@ final readonly class ImportZone
         $providerZone = $client->findZone($domain->name, $connection?->externalAccountId);
 
         if ($providerZone === null) {
-            throw new InvalidArgumentException('The provider has no zone for this domain to import.');
+            throw new UserError('errorNoProviderZone');
         }
 
         $snapshot = $client->snapshot($providerZone);
-        $atProvider = $snapshot->records->withoutApexNameservers($domain->name);
+        $atProvider = $snapshot->records
+            ->withoutNameserverGlue($domain->name)
+            ->withoutApexNameservers($domain->name);
         $proxiedByName = [];
 
         foreach ($atProvider as $record) {
@@ -199,6 +201,7 @@ final readonly class ImportZone
         // proxied record is not a difference. The chosen setting is only the
         // default for records added later.
         $inPanel = $this->dnsZones->load($domain->name, new ProxyPolicy($proxyWebRecords, $proxiedByName))->records
+            ->withoutNameserverGlue($domain->name)
             ->withoutApexNameservers($domain->name);
         $diff = RecordSetDiff::between($atProvider, $inPanel);
         $toAdd = $diff->toCreate;

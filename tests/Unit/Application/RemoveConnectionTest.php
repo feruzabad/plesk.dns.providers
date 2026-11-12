@@ -6,6 +6,7 @@ namespace PleskExt\DnsProviders\Tests\Unit\Application;
 
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
+use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Application\RemoveConnection;
 use PleskExt\DnsProviders\Domain\Actor;
 use PleskExt\DnsProviders\Domain\ClientId;
@@ -50,7 +51,9 @@ final class RemoveConnectionTest extends TestCase
             $useCase->remove($this->actor(1), $this->connectionId());
             self::fail('A connection in use must not be removed.');
         } catch (InvalidArgumentException $exception) {
-            self::assertStringContainsString('2 domain(s)', $exception->getMessage());
+            self::assertInstanceOf(UserError::class, $exception);
+            self::assertSame('errorConnectionInUse', $exception->messageKey);
+            self::assertSame(['count' => 2], $exception->parameters);
         }
 
         self::assertSame([], $this->events);
@@ -64,7 +67,8 @@ final class RemoveConnectionTest extends TestCase
             $useCase->remove($this->actor(1), $this->connectionId());
             self::fail('The administrator must not remove a reseller connection.');
         } catch (InvalidArgumentException $exception) {
-            self::assertSame('The provider connection was not found.', $exception->getMessage());
+            self::assertInstanceOf(UserError::class, $exception);
+            self::assertSame('errorConnectionNotFound', $exception->messageKey);
         }
 
         self::assertSame([], $this->events);

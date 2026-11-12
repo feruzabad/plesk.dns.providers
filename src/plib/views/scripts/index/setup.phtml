@@ -1,0 +1,34 @@
+<?php
+$row = fn (string $label, string $value): string => sprintf(
+    '<div class="form-row"><div class="field-name">%s</div><div class="field-value">%s</div></div>',
+    $this->escape($this->lmsg($label)),
+    $value,
+);
+$state = match ($this->backendState) {
+    'owned' => $this->lmsg('setupStateActive'),
+    'other' => $this->lmsg('setupStateOther'),
+    default => $this->lmsg('setupStateNotEnabled'),
+};
+?>
+<?= $this->renderTabs($this->tabs) ?>
+<div class="form-box">
+    <div class="title"><div class="title-area"><h3><span><?= $this->escape($this->lmsg('setupSection')) ?></span></h3></div></div>
+    <div class="content">
+        <div class="content-area">
+            <?= $row('setupStateLabel', $this->escape($state)) ?>
+            <?php if ($this->backendState === 'owned'): ?>
+                <?= $row('setupCommand', '<code>' . $this->escape($this->backendScript) . '</code>') ?>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+
+<?php if ($this->backendState === 'not-enabled'): ?>
+    <p><?= $this->escape($this->lmsg('setupIntro')) ?></p>
+    <?= $this->form ?>
+<?php elseif ($this->backendState === 'other'): ?>
+    <p><?= $this->escape($this->lmsg('setupOther')) ?></p>
+<?php else: ?>
+    <p><?= $this->escape($this->lmsg('setupActive')) ?></p>
+    <p><?= $this->escape($this->lmsg('setupUninstallHint')) ?></p>
+<?php endif; ?>

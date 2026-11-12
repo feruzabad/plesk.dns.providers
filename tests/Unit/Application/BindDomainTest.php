@@ -6,6 +6,7 @@ namespace PleskExt\DnsProviders\Tests\Unit\Application;
 
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
+use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Application\BindDomain;
 use PleskExt\DnsProviders\Application\ProviderRegistry;
 use PleskExt\DnsProviders\Domain\Actor;
@@ -74,7 +75,8 @@ final class BindDomainTest extends TestCase
             $bindDomain->bind($this->reseller(), DomainId::fromInt(10), $this->connectionId());
             self::fail('A second binding must be refused.');
         } catch (InvalidArgumentException $exception) {
-            self::assertSame('The domain already has a provider binding.', $exception->getMessage());
+            self::assertInstanceOf(UserError::class, $exception);
+            self::assertSame('errorAlreadyBound', $exception->messageKey);
         }
 
         self::assertSame([], $this->deleted);

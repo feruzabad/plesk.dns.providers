@@ -33,3 +33,16 @@
   used by mail or name servers are not proxied by default.
 * Keep each host name's proxy state when importing a provider zone.
 * Add a "DNS Provider" button to every domain and an entry to the navigation.
+* Add a "Server setup" tab where an administrator enables the custom DNS
+  backend, detect a foreign backend instead of overwriting it, and warn on the
+  domains page while DNS changes are not reaching the extension.
+* Translate application failures instead of showing hard-coded English text;
+  notes stored on bindings and sync runs are translated when shown.
+* Use a white navigation icon so it is visible on the dark panel sidebar.
+* Label the bind form's submit button "Bind domain".
+* Keep Plesk's apex-nameserver glue records out of import and synchronization;
+  they cannot be deleted and are not zone content.
+* Delete a TXT value that ends with `-` through Plesk's record API when the
+  `dns` CLI cannot find it. This unblocked the import of a DKIM `o=-` record.
+* Import 202 records (the Cloudflare Free plan limit) and verify that the first
+  synchronization changes nothing.

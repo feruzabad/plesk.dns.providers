@@ -141,7 +141,7 @@ final class CaptureZoneTest extends TestCase
         $bindings->method('findByZoneName')->willReturn($this->binding(BindingStatus::Active));
         $bindings->expects(self::once())->method('save')->with(self::callback(
             static fn (DomainBinding $binding): bool => $binding->status === BindingStatus::Pending
-                && str_contains((string) $binding->lastError, 'extension was disabled'),
+                && $binding->lastError === 'i18n:noteSyncPaused',
         ))->willReturnArgument(0);
 
         $this->captureZone(self::ADMIN, self::ADMIN, $client, $bindings)->capturePaused($this->zone);

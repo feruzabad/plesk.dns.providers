@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PleskExt\DnsProviders\Application;
 
 use DateTimeImmutable;
+use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Domain\BindingStatus;
 use PleskExt\DnsProviders\Domain\ZoneName;
 use PleskExt\DnsProviders\Port\BindingRepository;
@@ -21,7 +22,7 @@ final readonly class CaptureZone
      */
     private const INTENT_LIFETIME = '10 minutes';
 
-    private const PAUSED_MESSAGE = 'A DNS change is waiting to be synchronized: the extension was disabled.';
+    private const PAUSED_MESSAGE = UserError::STORED_PREFIX . 'noteSyncPaused';
 
     public function __construct(
         private DomainRepository $domains,
@@ -67,7 +68,10 @@ final readonly class CaptureZone
         } catch (Throwable $exception) {
             // The domain stays on Plesk DNS. Keep the reason where the hosting
             // provider can see it instead of only in the panel log.
-            $this->pendingBindings->markFailed($pending, $exception->getMessage());
+            $this->pendingBindings->markFailed(
+                $pending,
+                $exception instanceof UserError ? $exception->storedMessage() : $exception->getMessage(),
+            );
 
             throw $exception;
         }

@@ -1,3 +1,13 @@
 <?= $this->renderTabs($this->tabs) ?>
+<?php if ($this->backendWarning !== null): ?>
+    <div class="msg-box msg-box-warning">
+        <p>
+            <?= $this->escape($this->lmsg($this->backendWarning)) ?>
+            <?php if ($this->canConfigureBackend && $this->backendWarning === 'backendWarningNotEnabled'): ?>
+                <a href="<?= $this->escape($this->actionUrl) ?>setup"><?= $this->escape($this->lmsg('backendWarningAction')) ?></a>
+            <?php endif; ?>
+        </p>
+    </div>
+<?php endif; ?>
 <p><?= $this->escape($this->lmsg('domainsHint')) ?></p>
 <?= $this->renderList($this->list) ?>
