@@ -14,6 +14,8 @@ still change before the first stable release.
   DNS change in Plesk, a retry task, and a per-domain history.
 - Importing a zone that already exists at the provider.
 - A provider choice in the Add Domain and Add Subscription forms.
+- A "Server setup" page for the administrator to enable the custom DNS backend;
+  the domains page warns while DNS changes are not reaching the extension.
 
 ## Goal
 
@@ -86,6 +88,7 @@ relocatable extension loader.
 - [Extension runtime](docs/facts/extension-runtime.md)
 - [Tenancy and authorization](docs/facts/tenancy-and-authorization.md)
 - [Writing Plesk DNS records](docs/facts/plesk-dns-writing.md)
+- [Release checklist](docs/release-checklist.md)
 
 ## License
 

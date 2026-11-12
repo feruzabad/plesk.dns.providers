@@ -97,10 +97,10 @@ returns Plesk's 404 page.
 
 Observed on Plesk 18.0.82.2:
 
-- The pages use Plesk's own components: `renderTabs` for the two top-level
-  pages (domains, provider connections), `pm_View_List_Simple` with
-  `renderList` for every table, `pm_Form_Simple` for every form, and the
-  `form-box` / `form-row` markup for read-only details.
+- The pages use Plesk's own components: `renderTabs` for the top-level pages
+  (domains, provider connections, and server setup for administrators),
+  `pm_View_List_Simple` with `renderList` for every table, `pm_Form_Simple`
+  for every form, and the `form-box` / `form-row` markup for read-only details.
 - `pageTitle` is rendered by Plesk's layout as the page heading; a view must
   not print its own `<h1>`.
 - One `pm_View_List_Simple` per action. Each list that can be reloaded has its
@@ -118,8 +118,10 @@ Observed on Plesk 18.0.82.2:
   the long task, and the sub-form `pm_Locale::lmsg()`. A missing key is shown
   as `[[key]]` at run time only; `tests/Unit/LocaleTest.php` checks that every
   key used exists and every key defined is used.
-- Not translated: error messages raised by the application layer and provider
-  errors, which are shown as they are.
+- Application failures raise a message key (`Application\Exception\UserError`);
+  the page translates it. Provider and Plesk errors are already text and are
+  shown as they are. Notes stored on a binding or a sync run keep an `i18n:`
+  prefix and are translated when the page is rendered.
 
 Validated in the browser as administrator with the scoped package: both tabs,
 the domain page, sync, unbind, the import preview and import, bind, the
@@ -146,9 +148,14 @@ The domain page is where one domain is managed: for an unbound domain it links
 to bind and import with the domain preselected (`?domain_id=`); for a bound
 domain it shows the proxy choices first, then sync, history, and unbind.
 
-Not validated: the button and the navigation entry as a reseller, that a
-customer does not see them, and the preselection with more than one unbound
-domain.
+Validated in the browser on 2026-11-12: a reseller sees the navigation entry
+and the "DNS Provider" button on a domain of its customer; a customer sees
+neither and the extension URL for the customer redirects with "Permission
+denied". The navigation icon uses the white `dns-provider-nav.svg`; the blue
+domain-card icon is invisible against the dark navigation bar.
+
+Validated in the browser on 2026-11-12: with two unbound domains, the bind and
+import pages preselect the domain given in `?domain_id=` and list both.
 
 ## Form hook
 
@@ -215,6 +222,27 @@ so that its name was free for a zone in the second Cloudflare account:
 - A new Cloudflare zone for a name that already resolves is filled by
   Cloudflare with scanned records. The first synchronization deleted the five
   that Plesk did not have and created the one that was missing.
+
+## Server setup
+
+The "Server setup" tab is visible to administrators only. It reads
+`ServiceNodeConfiguration.dnsConnector` and shows one of three states:
+
+- `not enabled`: a form enables the backend with
+  `server_dns --enable-custom-backend` and the command
+  `/usr/local/psa/bin/extension --exec dns-providers dns-backend.php`.
+- `enabled`: the backend is active and owned by this extension.
+- `owned by another integration`: another command is registered. The page does
+  not overwrite it; it explains that this extension receives no DNS changes.
+
+The domains page repeats the warning while changes are not reaching the
+extension. A reseller sees the warning but cannot open the setup tab.
+
+Validated in the browser on 2026-11-12 as administrator: disabling the backend
+showed the form and the warning, enabling it from the page registered the
+command, the status message appeared, and a Plesk DNS change reached Cloudflare
+afterwards. A foreign `custom_script` produced the conflict state without a
+form; restoring the extension's command brought the active state back.
 
 ## Script execution
 
@@ -322,7 +350,9 @@ Validated live with `plesk bin extension --uninstall dns-providers`:
 - Upgrading with `extension -g` or installing over an existing version does not
   run `pre-uninstall.php`; data is kept.
 - A fresh install creates the tables and the scheduled task. It does **not**
-  enable the custom DNS backend; that is the `server_dns` command below.
+  enable the custom DNS backend, because that setting affects every DNS zone on
+  the server. The admin enables it from the "Server setup" tab (or with the
+  `server_dns` command below); the domains page warns until it is enabled.
 - The production autoloader must not use an optimized class map. Plesk's
   uninstall process has the extension's autoloader loaded through its hooks,
   and with a class map it printed dozens of `include(): Failed to open stream`

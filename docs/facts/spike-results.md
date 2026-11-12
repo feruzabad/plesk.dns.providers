@@ -27,23 +27,25 @@ Environment: Plesk Obsidian 18.0.82.2, PHP 8.3.36, Cloudflare API v4, Free plan.
 | Import record types | TLSA, DS, delegation NS, and six HTTPS variants imported and bound; first sync changed nothing; HTTPS parameters needed a canonical form |
 | Import as a long task | Progress reported, domain bound, first sync changed nothing; a refused record ended the task with an error and no binding. Browser-validated as administrator and as reseller |
 | Import of 60 records | 63 seconds in the long task, bound, first sync changed nothing; Plesk's daily SOA serial limit (99) does not block writes |
+| Import of 202 records | Cloudflare Free accepts 202 records and rejects the next (`81045`); import bound the domain, first sync changed nothing, apex-NS glue kept, `o=-` TXT removed through the record API |
 | Long TXT, IDN host | A 418-character TXT value and an `xn--` host name were created once and not touched by later synchronizations |
 | Disabled extension | Plesk keeps running the backend; the extension now holds changes back while disabled and catches up after it is enabled |
 | Uninstall | Drops the extension's tables, removes the task and the backend registration; reinstall starts empty |
 | Form hook submits | Add Subscription (admin) and Add Domain (reseller) bound the new domain to the chosen connection; a customer's form has no provider section |
 | Proxy per host name | One host switched on and off from the domain page; only that record changed at Cloudflare |
-| Entry points | "DNS Provider" button next to "DNS" on the domain card and a navigation entry |
+| Entry points | "DNS Provider" button next to "DNS" on the domain card and a navigation entry; visible to a reseller, hidden from a customer, direct URL refused for a customer |
+| Server setup | Administrator enables the custom DNS backend from the new tab; warning on the domains page while it is not enabled; a foreign backend is detected and not overwritten |
+| Reseller domain page | A reseller bound its customer's domain, changed one proxy host, synchronized, and unbound with zone deletion |
 | Rebind after a move | Domain moved to a reseller and back; each new hosting provider replaced the orphaned binding with its own |
 | Reseller converted to customer | Connection, credentials, and binding removed four seconds after the conversion (`client_update`); the scheduled task is the safety net |
 | Left-behind binding | Removed by the previous hosting provider with the "Unbind" button; the new one then bound the domain |
 | Connection removal | Refused while a domain is bound; otherwise removes the connection and its credentials |
 | Zone deletion on unbind | Optional checkbox; deleted the bound zone in a second account, live zone untouched |
-| Quality | 139 tests, PHPStan max, PHP-CS-Fixer, deptrac all green on PHP 8.3 |
+| Quality | 144 tests, PHPStan max, PHP-CS-Fixer, deptrac all green on PHP 8.3 |
 
 ## Not yet validated
 
 - Nameserver activation.
-- Import of zones with several hundred records.
 - Drift detection.
 - IDN zones (an IDN host name inside a zone works).
 - Coexistence with another custom DNS backend.

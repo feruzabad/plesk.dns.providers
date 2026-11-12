@@ -12,6 +12,10 @@ are kept outside the repository and are not part of the product history.
 - [Writing Plesk DNS records](facts/plesk-dns-writing.md)
 - [Spike results](facts/spike-results.md)
 
+## Process
+
+- [Release checklist](release-checklist.md)
+
 ## Decisions
 
 - [ADR 0001: Provider-agnostic core](adr/0001-provider-agnostic-core.md)

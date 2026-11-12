@@ -9,7 +9,8 @@ Observed on Plesk Obsidian 18.0.82.2. Used by the zone import (ADR 0006).
 | `plesk bin dns` | A, AAAA, CNAME, NS, MX, TXT, SRV, CAA, DS, TLSA, HTTPS, PTR | Yes (`-ttl`) | Callable from the panel with `pm_ApiCli::call('dns', ...)` |
 | XML API `dns/add_rec` | A, AAAA, CNAME, NS, MX, TXT, SRV, CAA, DS, PTR | No (`ttl` is rejected) | TLSA and HTTPS are not in the schema |
 
-The extension uses `plesk bin dns` only.
+The extension uses `plesk bin dns` for writes. For one deletion case it falls
+back to Plesk's record API (`pm_Dns_Record::remove()`); see below.
 
 ## Command forms
 
@@ -40,6 +41,16 @@ Observed details:
 - Adding a record that already exists exits with code `1`.
 - Every command triggers the custom DNS backend with the full zone.
 - A 300-character TXT value is stored in full.
+- `--del` cannot find a TXT value that ends with `-` (for example the DKIM key
+  record `o=-`); it reports "unable to find DNS record" although the record is
+  there. Deleting it by ID with `pm_Dns_Record::remove()` works and triggers
+  the backend like the CLI. The writer tries the CLI first and falls back to
+  the record API only for TXT records.
+- Plesk creates A/AAAA glue records for its own apex nameservers. They cannot
+  be deleted while the apex NS records point at them ("Inconsistent zone").
+  The import and the reconciliation therefore ignore address records whose
+  name is the target of an apex NS record; those records are infrastructure,
+  not zone content.
 
 ## Limits of the import
 
@@ -85,6 +96,13 @@ seconds, the domain was bound, and the first synchronization changed nothing.
 Creating the 60 records at Cloudflare beforehand took 17 seconds without a rate
 limit.
 
+A second run imported 202 TXT records (the Cloudflare Free plan rejects the
+203rd with `81045 Record quota exceeded`) in about 3.5 minutes. The preview
+listed 202 records to copy and 14 to remove. The import removed the Plesk
+default records, including the `_domainkey` TXT value `o=-`, kept the two
+apex-NS glue A records, bound the domain in `import` mode, and the first
+synchronization reported 0 created, 0 updated, 0 deleted, 202 unchanged.
+
 With the serial format `YYYYMMDDNN` a Plesk zone can count 99 changes per day.
 After that every `plesk bin dns` command prints "The limit on serial number
 changes was reached" to stderr, but still exits `0`, stores the record, and
@@ -92,5 +110,3 @@ triggers the backend; only the SOA serial stops at `…99`. The provider zone is
 not affected, because the SOA belongs to the provider. A local or secondary
 name server fed from Plesk would not notice the later changes until the next
 day. An import of more than 99 records always reaches this limit.
-
-Not exercised live: zones with several hundred records.
