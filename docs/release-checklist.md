@@ -17,7 +17,7 @@ installation, not on the development machine.
 ## Build
 
 - [ ] Run `composer build` (or `scripts/build.sh` on the test server).
-- [ ] The ZIP is about 540 KB and contains production dependencies only.
+- [ ] The ZIP is about 730 KB and contains production dependencies only.
 - [ ] Inspect the ZIP: no `tests/`, no lock file of the development tree, no
       `.git`, and no development dependencies.
 - [ ] PHP-Scoper moved Guzzle, PSR, and Assert into `DnsProvidersVendor`.

@@ -56,7 +56,7 @@ The extension therefore ships a small PSR-4 loader in
 
 ## Release build
 
-`scripts/build.sh` creates `build/dns-providers.zip` (about 540 KB):
+`scripts/build.sh` creates `build/dns-providers.zip` (about 730 KB since Guzzle 8):
 
 1. Copies `src/` and installs production-only Composer dependencies with a
    build-only `composer.json`. It has no PSR-4 entry for the extension (the
