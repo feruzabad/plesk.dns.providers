@@ -1,6 +1,6 @@
 # Spike Results
 
-Environment: Plesk Obsidian 18.0.82.2, PHP 8.3.36, Cloudflare API v4, Free plan.
+Environment: Plesk Obsidian 18.0.82.2 (18.0.82.3 from 2026-11-14), PHP 8.3.36, Cloudflare API v4, Free plan.
 
 | Area | Result |
 | --- | --- |
@@ -18,7 +18,7 @@ Environment: Plesk Obsidian 18.0.82.2, PHP 8.3.36, Cloudflare API v4, Free plan.
 | Pending intent | A creation-time provider intent was consumed by the backend, the domain was bound and synced, and domain deletion removed the binding |
 | Sync operations | Per-zone MySQL lock, sync-run history and domain-page table, and a 5-minute retry task; a forced error was recovered by the retry script |
 | Proxy toggle | Binding-level proxying applied to all A/AAAA/CNAME records, verified in Cloudflare, then restored |
-| Release build | Production-only ZIP (~510 KB) installed cleanly and auto-synced a record |
+| Release build | Production-only ZIP (~730 KB with Guzzle 8) installed cleanly and auto-synced a record |
 | Form hook (browser) | Admin Add Domain drawer shows the selector; after fixing the sub-form key the choice is posted, the intent is stored by Plesk's creation task and consumed by the backend `create` |
 | Form hook tenancy (browser) | Reseller is offered only its own connection, never the administrator's; customer is denied the extension page |
 | Creation-time choice | Intent tied to the zone name; a failed bind is recorded, shown as "setup failed", not retried, and cleared on domain deletion |
@@ -42,7 +42,8 @@ Environment: Plesk Obsidian 18.0.82.2, PHP 8.3.36, Cloudflare API v4, Free plan.
 | Left-behind binding | Removed by the previous hosting provider with the "Unbind" button; the new one then bound the domain |
 | Connection removal | Refused while a domain is bound; otherwise removes the connection and its credentials |
 | Zone deletion on unbind | Optional checkbox; deleted the bound zone in a second account, live zone untouched |
-| Quality | 144 tests, PHPStan max, PHP-CS-Fixer, deptrac all green on PHP 8.3 |
+| Release 0.1.0 clean install | Uninstalled to a server without the extension or a custom backend, then ran `docs/release-checklist.md`: tables and task created, backend off with a warning until enabled from "Server setup", unbound change ignored, bind/add/change/delete synced, disabled extension held a change back and the retry task caught up, unbind deleted the zone in a second account, `extension -g` kept all data |
+| Quality | 144 tests, PHPStan max, PHP-CS-Fixer, deptrac all green on PHP 8.3 and 8.4 |
 
 ## Not yet validated
 
