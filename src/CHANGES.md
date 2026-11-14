@@ -1,4 +1,4 @@
-# Unreleased
+# 0.1.1
 
 * Keep a working record at the provider when its replacement is refused
   there (for example a TTL below 60 seconds) instead of deleting it.

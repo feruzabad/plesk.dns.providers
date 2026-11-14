@@ -4,7 +4,7 @@ Provider-agnostic DNS integration for Plesk. Cloudflare is the first provider.
 
 ## Status
 
-Pre-release (0.1.0). The features below work and were validated on a Plesk
+Pre-release (0.1.1). The features below work and were validated on a Plesk
 18.0.82 test server; see [spike results](docs/facts/spike-results.md) for what
 was verified and what was not. The storage schema and the provider contract may
 still change before the first stable release.
