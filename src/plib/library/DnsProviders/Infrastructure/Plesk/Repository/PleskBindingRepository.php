@@ -111,20 +111,36 @@ final class PleskBindingRepository implements BindingRepository
         return new BindingCollection(...$bindings);
     }
 
-    /**
-     * @param list<BindingStatus> $statuses
-     */
-    public function listByStatuses(array $statuses, int $limit = 20): BindingCollection
+    public function requestResync(DomainBinding $binding): void
     {
-        if ($statuses === []) {
-            return new BindingCollection();
+        if ($binding->id === null) {
+            return;
         }
 
-        $placeholders = implode(',', array_fill(0, count($statuses), '?'));
+        $this->db->update(self::TABLE, ['resync_requested' => 1], ['id = ?' => $binding->id->value]);
+    }
+
+    public function takeResyncRequest(DomainBinding $binding): bool
+    {
+        if ($binding->id === null) {
+            return false;
+        }
+
+        $cleared = $this->db->update(
+            self::TABLE,
+            ['resync_requested' => 0],
+            ['id = ?' => $binding->id->value, 'resync_requested = ?' => 1],
+        );
+
+        return $cleared > 0;
+    }
+
+    public function listForRetry(int $limit = 20): BindingCollection
+    {
         $limit = max(1, min($limit, 100));
         $rows = $this->db->fetchAll(
-            'SELECT * FROM ' . self::TABLE . ' WHERE status IN (' . $placeholders . ') ORDER BY updated_at ASC LIMIT ' . $limit,
-            array_map(static fn (BindingStatus $status): string => $status->value, $statuses),
+            'SELECT * FROM ' . self::TABLE . ' WHERE status IN (?, ?) OR resync_requested = 1 ORDER BY updated_at ASC LIMIT ' . $limit,
+            [BindingStatus::Error->value, BindingStatus::Pending->value],
         );
         $bindings = [];
 

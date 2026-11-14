@@ -57,6 +57,8 @@ final class SyncBindingTest extends TestCase
 
     private int $applied = 0;
 
+    private bool $lockFree = true;
+
     /** @var Closure(): void */
     private Closure $whileLocking;
 
@@ -109,6 +111,47 @@ final class SyncBindingTest extends TestCase
 
         self::assertSame(0, $this->applied);
         self::assertSame([], $this->bindings->rows);
+    }
+
+    public function testAChangeDuringARunningSynchronizationIsQueued(): void
+    {
+        $this->bindings->saveStatus($this->stored()->withStatus(BindingStatus::Active));
+        $this->lockFree = false;
+
+        $this->syncBinding()->syncForZone($this->zone);
+
+        self::assertSame(0, $this->applied);
+        self::assertSame(BindingStatus::Active, $this->stored()->status, 'The running synchronization owns the status.');
+        self::assertSame([1 => true], $this->bindings->resyncRequested);
+        self::assertCount(1, $this->bindings->listForRetry());
+    }
+
+    public function testRunsOnceMoreForAChangeThatArrivedMeanwhile(): void
+    {
+        $this->whileApplying = function (): void {
+            if ($this->applied === 1) {
+                $this->bindings->requestResync($this->stored());
+            }
+        };
+
+        $this->syncBinding()->syncForZone($this->zone);
+
+        self::assertSame(2, $this->applied);
+        self::assertSame([], $this->bindings->resyncRequested);
+        self::assertCount(0, $this->bindings->listForRetry());
+    }
+
+    public function testLeavesARequestToTheRetryTaskAfterTheLastRound(): void
+    {
+        $this->whileApplying = function (): void {
+            $this->bindings->requestResync($this->stored());
+        };
+
+        $this->syncBinding()->syncForZone($this->zone);
+
+        self::assertSame(3, $this->applied);
+        self::assertSame([1 => true], $this->bindings->resyncRequested);
+        self::assertCount(1, $this->bindings->listForRetry());
     }
 
     private function syncBinding(): SyncBinding
@@ -166,7 +209,7 @@ final class SyncBindingTest extends TestCase
         $lock->method('acquire')->willReturnCallback(function (): bool {
             ($this->whileLocking)();
 
-            return true;
+            return $this->lockFree;
         });
 
         return new SyncBinding(

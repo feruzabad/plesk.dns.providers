@@ -35,6 +35,12 @@ change or reject records.
   moved outside the connection owner's subtree, the binding becomes `orphaned`
   and syncing stops.
 - A per-zone lock serializes the backend, UI-triggered sync, and scheduled sync.
+  A call that does not get the lock within ten seconds requests one more
+  synchronization (`resync_requested`) and returns; the running
+  synchronization repeats while requests arrive (at most three rounds), and
+  the retry task takes a request that is still open. A synchronization reads
+  the binding again once it holds the lock and writes only its status
+  columns. (Amended 2026-11-14.)
 - Proxying is chosen per host name, not per zone. The panel has no field for
   it, so the choice is stored with the binding, by host name: all address
   records (A, AAAA, CNAME) of one name share it. A name without a choice

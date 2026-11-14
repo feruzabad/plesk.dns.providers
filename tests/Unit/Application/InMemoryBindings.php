@@ -26,6 +26,9 @@ final class InMemoryBindings implements BindingRepository
     /** @var list<int> ids in the order of their last change, oldest first */
     private array $changeOrder = [];
 
+    /** @var array<int, true> ids with an open request for one more synchronization */
+    public array $resyncRequested = [];
+
     public int $fullSaves = 0;
 
     public function save(DomainBinding $binding): DomainBinding
@@ -80,13 +83,38 @@ final class InMemoryBindings implements BindingRepository
         )));
     }
 
-    public function listByStatuses(array $statuses, int $limit = 20): BindingCollection
+    public function requestResync(DomainBinding $binding): void
+    {
+        if ($binding->id !== null) {
+            $this->resyncRequested[$binding->id->value] = true;
+        }
+    }
+
+    public function takeResyncRequest(DomainBinding $binding): bool
+    {
+        $id = $binding->id?->value;
+
+        if ($id === null || !array_key_exists($id, $this->resyncRequested)) {
+            return false;
+        }
+
+        unset($this->resyncRequested[$id]);
+
+        return true;
+    }
+
+    public function listForRetry(int $limit = 20): BindingCollection
     {
         $found = [];
 
         foreach ($this->changeOrder as $id) {
-            if (in_array($this->rows[$id]->status, $statuses, true)) {
-                $found[] = $this->rows[$id];
+            $binding = $this->rows[$id];
+
+            if (
+                in_array($binding->status, [BindingStatus::Error, BindingStatus::Pending], true)
+                || array_key_exists($id, $this->resyncRequested)
+            ) {
+                $found[] = $binding;
             }
         }
 

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace PleskExt\DnsProviders\Application;
 
-use PleskExt\DnsProviders\Domain\BindingStatus;
 use PleskExt\DnsProviders\Port\BindingRepository;
 
 final readonly class SyncRetry
@@ -17,10 +16,7 @@ final readonly class SyncRetry
 
     public function run(int $limit = 20): int
     {
-        $bindings = $this->bindings->listByStatuses(
-            [BindingStatus::Error, BindingStatus::Pending],
-            $limit,
-        );
+        $bindings = $this->bindings->listForRetry($limit);
         $processed = 0;
 
         foreach ($bindings as $binding) {

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace PleskExt\DnsProviders\Port;
 
 use PleskExt\DnsProviders\Domain\BindingCollection;
-use PleskExt\DnsProviders\Domain\BindingStatus;
 use PleskExt\DnsProviders\Domain\ClientId;
 use PleskExt\DnsProviders\Domain\ConnectionId;
 use PleskExt\DnsProviders\Domain\DomainBinding;
@@ -30,9 +29,24 @@ interface BindingRepository
     public function listByManagedBy(ClientId $clientId): BindingCollection;
 
     /**
-     * @param list<BindingStatus> $statuses
+     * Asks for one more synchronization of the binding: a change arrived
+     * while another synchronization of its zone was running.
      */
-    public function listByStatuses(array $statuses, int $limit = 20): BindingCollection;
+    public function requestResync(DomainBinding $binding): void;
+
+    /**
+     * Clears an open request for one more synchronization.
+     *
+     * @return bool whether a request was open
+     */
+    public function takeResyncRequest(DomainBinding $binding): bool;
+
+    /**
+     * Bindings in error or waiting for the provider, and bindings with an
+     * open request for one more synchronization, least recently changed
+     * first.
+     */
+    public function listForRetry(int $limit = 20): BindingCollection;
 
     public function listByConnection(ConnectionId $connectionId): BindingCollection;
 

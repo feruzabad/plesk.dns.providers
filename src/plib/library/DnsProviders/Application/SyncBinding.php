@@ -35,6 +35,12 @@ final readonly class SyncBinding
     private const NOTE_PROVIDER_ZONE_MISSING = UserError::STORED_PREFIX . 'noteProviderZoneMissing';
     private const NOTE_ORPHANED = UserError::STORED_PREFIX . 'noteOrphaned';
 
+    /**
+     * Rounds one call runs at most while changes keep arriving. A request
+     * left open after the last round is taken by the retry task.
+     */
+    private const MAX_ROUNDS = 3;
+
     public function __construct(
         private ProviderRegistry $providers,
         private ConnectionRepository $connections,
@@ -129,27 +135,42 @@ final readonly class SyncBinding
     private function sync(DomainBinding $binding, PleskDomain $domain, string $trigger): DomainBinding
     {
         if (!$this->lock->acquire($binding->zoneName)) {
-            $message = self::NOTE_SYNC_RUNNING;
-
-            return $this->saveAndRecord(
-                $binding->withStatus(BindingStatus::Error, $message),
-                $domain,
+            // Another synchronization of this zone is running and may have
+            // read the zone before this change. It runs once more when it
+            // ends; the retry task covers a request it no longer sees. The
+            // status stays with the running synchronization.
+            $this->bindings->requestResync($binding);
+            $this->syncRuns->record(
+                $domain->id,
+                $binding->id,
                 $trigger,
+                'queued',
                 ApplyResult::empty(),
-                $message,
+                self::NOTE_SYNC_RUNNING,
             );
+
+            return $binding;
         }
 
         try {
-            // The binding was read before the lock was taken, possibly while
-            // another synchronization or a settings change was writing it.
-            $current = $this->reread($binding);
+            for ($round = 1; ; $round++) {
+                // The binding was read before the lock was taken, possibly
+                // while another synchronization or a settings change was
+                // writing it.
+                $current = $this->reread($binding);
 
-            if ($current === null) {
-                return $binding;
+                if ($current === null) {
+                    return $binding;
+                }
+
+                // This round reads the zone after the open request was made.
+                $this->bindings->takeResyncRequest($current);
+                $binding = $this->syncLocked($current, $domain, $trigger);
+
+                if ($round >= self::MAX_ROUNDS || !$this->bindings->takeResyncRequest($binding)) {
+                    return $binding;
+                }
             }
-
-            return $this->syncLocked($current, $domain, $trigger);
         } finally {
             $this->lock->release($binding->zoneName);
         }

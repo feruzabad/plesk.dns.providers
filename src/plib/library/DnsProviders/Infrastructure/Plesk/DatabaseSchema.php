@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS dns_providers_bindings (
     proxy_web_records TINYINT(1) NOT NULL DEFAULT 0,
     last_error TEXT NULL,
     last_synced_at DATETIME NULL,
+    resync_requested TINYINT(1) NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL,
     updated_at DATETIME NOT NULL,
     PRIMARY KEY (id),
@@ -95,6 +96,9 @@ CREATE TABLE IF NOT EXISTS dns_providers_bindings (
 SQL,
             <<<'SQL'
 ALTER TABLE dns_providers_bindings ADD COLUMN IF NOT EXISTS proxy_web_records TINYINT(1) NOT NULL DEFAULT 0 AFTER auto_sync
+SQL,
+            <<<'SQL'
+ALTER TABLE dns_providers_bindings ADD COLUMN IF NOT EXISTS resync_requested TINYINT(1) NOT NULL DEFAULT 0 AFTER last_synced_at
 SQL,
             <<<'SQL'
 CREATE TABLE IF NOT EXISTS dns_providers_pending_bindings (
