@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace PleskExt\DnsProviders\Application;
 
+use PleskExt\DnsProviders\Application\Exception\UserError;
+use PleskExt\DnsProviders\Domain\BindingStatus;
 use PleskExt\DnsProviders\Port\BindingRepository;
+use Throwable;
 
 final readonly class SyncRetry
 {
@@ -23,8 +26,18 @@ final readonly class SyncRetry
             try {
                 $this->syncBinding->syncForZone($binding->zoneName, 'retry');
                 $processed++;
-            } catch (\Throwable) {
-                // Keep retrying other zones; the binding records the failure.
+            } catch (Throwable $exception) {
+                // Keep retrying other zones. Storing the failure also moves
+                // the binding behind the others, so a binding that fails
+                // every time cannot fill the next run.
+                try {
+                    $this->bindings->saveStatus($binding->withStatus(
+                        BindingStatus::Error,
+                        $exception instanceof UserError ? $exception->storedMessage() : $exception->getMessage(),
+                    ));
+                } catch (Throwable) {
+                    // The next run tries again.
+                }
             }
         }
 

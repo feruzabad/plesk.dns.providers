@@ -92,6 +92,11 @@ final readonly class SyncBinding
         $domain = $this->domains->find($binding->domainId);
 
         if ($domain === null) {
+            // The domain was deleted without its deletion reaching the
+            // extension. Like a deletion, this removes the binding and keeps
+            // the provider zone.
+            $this->bindings->delete($binding);
+
             return null;
         }
 

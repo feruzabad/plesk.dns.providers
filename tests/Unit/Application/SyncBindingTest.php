@@ -6,8 +6,10 @@ namespace PleskExt\DnsProviders\Tests\Unit\Application;
 
 use Closure;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use PleskExt\DnsProviders\Application\ProviderRegistry;
 use PleskExt\DnsProviders\Application\SyncBinding;
+use PleskExt\DnsProviders\Application\SyncRetry;
 use PleskExt\DnsProviders\Domain\ApplyResult;
 use PleskExt\DnsProviders\Domain\BindingAuthorization;
 use PleskExt\DnsProviders\Domain\BindingId;
@@ -58,6 +60,10 @@ final class SyncBindingTest extends TestCase
     private int $applied = 0;
 
     private bool $lockFree = true;
+
+    private bool $domainExists = true;
+
+    private bool $domainLookupFails = false;
 
     /** @var Closure(): void */
     private Closure $whileLocking;
@@ -154,6 +160,27 @@ final class SyncBindingTest extends TestCase
         self::assertCount(1, $this->bindings->listForRetry());
     }
 
+    public function testRemovesABindingWhoseDomainIsGone(): void
+    {
+        $this->domainExists = false;
+
+        (new SyncRetry($this->bindings, $this->syncBinding()))->run();
+
+        self::assertSame(0, $this->applied);
+        self::assertSame([], $this->bindings->rows);
+    }
+
+    public function testAFailingRetryMovesTheBindingBehindTheOthers(): void
+    {
+        $this->bindings->save($this->binding(2, 'second.example'));
+        $this->domainLookupFails = true;
+        $retry = new SyncRetry($this->bindings, $this->syncBinding());
+
+        $retry->run(1);
+        self::assertSame('second.example', $this->bindings->listForRetry(1)->all()[0]->zoneName->value);
+        self::assertSame('Domain lookup failed.', $this->stored()->lastError);
+    }
+
     private function syncBinding(): SyncBinding
     {
         $hierarchy = new ClientHierarchy(new ClientNode(ClientId::fromInt(self::ADMIN), ClientType::Admin, null));
@@ -192,7 +219,13 @@ final class SyncBindingTest extends TestCase
         $factory->method('create')->willReturn($client);
 
         $domains = self::createStub(DomainRepository::class);
-        $domains->method('find')->willReturn($domain);
+        $domains->method('find')->willReturnCallback(function () use ($domain): ?PleskDomain {
+            if ($this->domainLookupFails) {
+                throw new RuntimeException('Domain lookup failed.');
+            }
+
+            return $this->domainExists ? $domain : null;
+        });
         $clients = self::createStub(ClientHierarchyRepository::class);
         $clients->method('load')->willReturn($hierarchy);
         $connections = self::createStub(ConnectionRepository::class);
@@ -235,14 +268,14 @@ final class SyncBindingTest extends TestCase
         return $binding;
     }
 
-    private function binding(): DomainBinding
+    private function binding(int $id = 1, string $zone = 'example.com'): DomainBinding
     {
         return new DomainBinding(
-            BindingId::fromInt(1),
-            DomainId::fromInt(10),
+            BindingId::fromInt($id),
+            DomainId::fromInt(9 + $id),
             $this->connectionId(),
-            ProviderZoneId::fromString('zone-1'),
-            $this->zone,
+            ProviderZoneId::fromString('zone-' . $id),
+            ZoneName::fromString($zone),
             BindingMode::Export,
             BindingStatus::Error,
             ClientId::fromInt(self::ADMIN),
