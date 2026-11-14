@@ -1,0 +1,218 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PleskExt\DnsProviders\Tests\Unit\Application;
+
+use Closure;
+use PHPUnit\Framework\TestCase;
+use PleskExt\DnsProviders\Application\ProviderRegistry;
+use PleskExt\DnsProviders\Application\SyncBinding;
+use PleskExt\DnsProviders\Domain\ApplyResult;
+use PleskExt\DnsProviders\Domain\BindingAuthorization;
+use PleskExt\DnsProviders\Domain\BindingId;
+use PleskExt\DnsProviders\Domain\BindingMode;
+use PleskExt\DnsProviders\Domain\BindingStatus;
+use PleskExt\DnsProviders\Domain\ClientHierarchy;
+use PleskExt\DnsProviders\Domain\ClientId;
+use PleskExt\DnsProviders\Domain\ClientNode;
+use PleskExt\DnsProviders\Domain\ClientType;
+use PleskExt\DnsProviders\Domain\ConnectionId;
+use PleskExt\DnsProviders\Domain\ConnectionStatus;
+use PleskExt\DnsProviders\Domain\DomainBinding;
+use PleskExt\DnsProviders\Domain\DomainId;
+use PleskExt\DnsProviders\Domain\NameserverSet;
+use PleskExt\DnsProviders\Domain\PleskDomain;
+use PleskExt\DnsProviders\Domain\ProviderAccountId;
+use PleskExt\DnsProviders\Domain\ProviderConnection;
+use PleskExt\DnsProviders\Domain\ProviderId;
+use PleskExt\DnsProviders\Domain\ProviderZone;
+use PleskExt\DnsProviders\Domain\ProviderZoneId;
+use PleskExt\DnsProviders\Domain\ProxyPolicy;
+use PleskExt\DnsProviders\Domain\RecordSet;
+use PleskExt\DnsProviders\Domain\Secret;
+use PleskExt\DnsProviders\Domain\Zone;
+use PleskExt\DnsProviders\Domain\ZoneName;
+use PleskExt\DnsProviders\Domain\ZoneStatus;
+use PleskExt\DnsProviders\Port\ClientHierarchyRepository;
+use PleskExt\DnsProviders\Port\ConnectionRepository;
+use PleskExt\DnsProviders\Port\CredentialVault;
+use PleskExt\DnsProviders\Port\DnsZoneRepository;
+use PleskExt\DnsProviders\Port\DomainRepository;
+use PleskExt\DnsProviders\Port\ProviderClient;
+use PleskExt\DnsProviders\Port\ProviderFactory;
+use PleskExt\DnsProviders\Port\SyncRunRepository;
+use PleskExt\DnsProviders\Port\ZoneLock;
+
+final class SyncBindingTest extends TestCase
+{
+    private const ADMIN = 1;
+
+    private InMemoryBindings $bindings;
+
+    private ZoneName $zone;
+
+    /** @var list<bool> proxy default of every policy the panel zone was read with */
+    private array $proxyDefaults = [];
+
+    private int $applied = 0;
+
+    /** @var Closure(): void */
+    private Closure $whileLocking;
+
+    /** @var Closure(): void */
+    private Closure $whileApplying;
+
+    protected function setUp(): void
+    {
+        $this->zone = ZoneName::fromString('example.com');
+        $this->bindings = new InMemoryBindings();
+        $this->bindings->save($this->binding());
+        $this->whileLocking = static function (): void {
+        };
+        $this->whileApplying = static function (): void {
+        };
+    }
+
+    public function testUsesTheBindingAsStoredWhenTheLockIsTaken(): void
+    {
+        // The proxy default is changed while this synchronization waits for
+        // the lock.
+        $this->whileLocking = function (): void {
+            $this->bindings->save($this->stored()->withProxy(true));
+        };
+
+        $this->syncBinding()->syncForZone($this->zone);
+
+        self::assertSame([true], $this->proxyDefaults);
+    }
+
+    public function testKeepsASettingSavedWhileTheProviderIsCalled(): void
+    {
+        $this->whileApplying = function (): void {
+            $this->bindings->save($this->stored()->withProxy(true));
+        };
+
+        $this->syncBinding()->syncForZone($this->zone);
+
+        self::assertTrue($this->stored()->proxyWebRecords);
+        self::assertSame(BindingStatus::Active, $this->stored()->status);
+    }
+
+    public function testDoesNotSynchronizeABindingRemovedWhileWaitingForTheLock(): void
+    {
+        $this->whileLocking = function (): void {
+            $this->bindings->delete($this->stored());
+        };
+
+        $this->syncBinding()->syncForZone($this->zone);
+
+        self::assertSame(0, $this->applied);
+        self::assertSame([], $this->bindings->rows);
+    }
+
+    private function syncBinding(): SyncBinding
+    {
+        $hierarchy = new ClientHierarchy(new ClientNode(ClientId::fromInt(self::ADMIN), ClientType::Admin, null));
+        $domain = new PleskDomain(
+            DomainId::fromInt(10),
+            $this->zone,
+            ClientId::fromInt(self::ADMIN),
+            ClientId::fromInt(self::ADMIN),
+            true,
+        );
+        $connection = new ProviderConnection(
+            $this->connectionId(),
+            ProviderId::fromString('cloudflare'),
+            ClientId::fromInt(self::ADMIN),
+            'Test',
+            ProviderAccountId::fromString('account-1'),
+            ConnectionStatus::Active,
+        );
+
+        $client = self::createStub(ProviderClient::class);
+        $client->method('findZone')->willReturn(new ProviderZone(
+            ProviderZoneId::fromString('zone-1'),
+            $this->zone,
+            ProviderAccountId::fromString('account-1'),
+            ZoneStatus::Active,
+            new NameserverSet(),
+        ));
+        $client->method('applyRecords')->willReturnCallback(function (): ApplyResult {
+            $this->applied++;
+            ($this->whileApplying)();
+
+            return ApplyResult::empty();
+        });
+        $factory = self::createStub(ProviderFactory::class);
+        $factory->method('providerId')->willReturn(ProviderId::fromString('cloudflare'));
+        $factory->method('create')->willReturn($client);
+
+        $domains = self::createStub(DomainRepository::class);
+        $domains->method('find')->willReturn($domain);
+        $clients = self::createStub(ClientHierarchyRepository::class);
+        $clients->method('load')->willReturn($hierarchy);
+        $connections = self::createStub(ConnectionRepository::class);
+        $connections->method('find')->willReturn($connection);
+        $credentials = self::createStub(CredentialVault::class);
+        $credentials->method('reveal')->willReturn(Secret::fromString('secret'));
+        $dnsZones = self::createStub(DnsZoneRepository::class);
+        $dnsZones->method('load')->willReturnCallback(function (ZoneName $name, ?ProxyPolicy $proxy = null): Zone {
+            $this->proxyDefaults[] = $proxy !== null && $proxy->default;
+
+            return new Zone($name, RecordSet::fromRecords());
+        });
+        $lock = self::createStub(ZoneLock::class);
+        $lock->method('acquire')->willReturnCallback(function (): bool {
+            ($this->whileLocking)();
+
+            return true;
+        });
+
+        return new SyncBinding(
+            new ProviderRegistry($factory),
+            $connections,
+            $credentials,
+            $this->bindings,
+            $domains,
+            $clients,
+            $dnsZones,
+            new BindingAuthorization(),
+            $lock,
+            self::createStub(SyncRunRepository::class),
+            new InMemoryRecordProxy(),
+        );
+    }
+
+    private function stored(): DomainBinding
+    {
+        $binding = $this->bindings->findByDomainId(DomainId::fromInt(10));
+        self::assertNotNull($binding);
+
+        return $binding;
+    }
+
+    private function binding(): DomainBinding
+    {
+        return new DomainBinding(
+            BindingId::fromInt(1),
+            DomainId::fromInt(10),
+            $this->connectionId(),
+            ProviderZoneId::fromString('zone-1'),
+            $this->zone,
+            BindingMode::Export,
+            BindingStatus::Error,
+            ClientId::fromInt(self::ADMIN),
+            ClientId::fromInt(self::ADMIN),
+            true,
+            false,
+            'earlier failure',
+            null,
+        );
+    }
+
+    private function connectionId(): ConnectionId
+    {
+        return ConnectionId::fromString('0123456789abcdef0123456789abcdef');
+    }
+}

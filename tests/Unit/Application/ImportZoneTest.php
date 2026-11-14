@@ -384,6 +384,9 @@ final class ImportZoneTest extends TestCase
 
             return $this->savedBinding;
         });
+        $bindings->method('saveStatus')->willReturnCallback(function (DomainBinding $binding): void {
+            $this->savedBinding = $binding;
+        });
 
         $lock = self::createStub(ZoneLock::class);
         $lock->method('acquire')->willReturn(true);

@@ -16,6 +16,13 @@ interface BindingRepository
 {
     public function save(DomainBinding $binding): DomainBinding;
 
+    /**
+     * Writes only the status, the last error, and the last synchronization
+     * time of a saved binding, so that settings changed meanwhile by another
+     * request are kept.
+     */
+    public function saveStatus(DomainBinding $binding): void;
+
     public function findByDomainId(DomainId $domainId): ?DomainBinding;
 
     public function findByZoneName(ZoneName $zoneName): ?DomainBinding;

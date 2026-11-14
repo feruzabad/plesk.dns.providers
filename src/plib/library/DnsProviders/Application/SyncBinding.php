@@ -141,7 +141,15 @@ final readonly class SyncBinding
         }
 
         try {
-            return $this->syncLocked($binding, $domain, $trigger);
+            // The binding was read before the lock was taken, possibly while
+            // another synchronization or a settings change was writing it.
+            $current = $this->reread($binding);
+
+            if ($current === null) {
+                return $binding;
+            }
+
+            return $this->syncLocked($current, $domain, $trigger);
         } finally {
             $this->lock->release($binding->zoneName);
         }
@@ -236,6 +244,25 @@ final readonly class SyncBinding
         }
     }
 
+    /**
+     * The stored state of the binding, or null when it was removed or
+     * replaced by another binding meanwhile.
+     */
+    private function reread(DomainBinding $binding): ?DomainBinding
+    {
+        if ($binding->id === null) {
+            return $binding;
+        }
+
+        $current = $this->bindings->findByDomainId($binding->domainId);
+
+        if ($current === null || $current->id === null || $current->id->value !== $binding->id->value) {
+            return null;
+        }
+
+        return $current;
+    }
+
     private function proxyPolicy(DomainBinding $binding): ProxyPolicy
     {
         return new ProxyPolicy(
@@ -251,7 +278,7 @@ final readonly class SyncBinding
         ApplyResult $result,
         ?string $error,
     ): DomainBinding {
-        $saved = $this->bindings->save($binding);
+        $saved = $this->saveStatus($binding);
         $this->syncRuns->record(
             $domain->id,
             $saved->id,
@@ -266,9 +293,24 @@ final readonly class SyncBinding
 
     private function markOrphaned(DomainBinding $binding): DomainBinding
     {
-        return $this->bindings->save($binding->withStatus(
+        return $this->saveStatus($binding->withStatus(
             BindingStatus::Orphaned,
             self::NOTE_ORPHANED,
         ));
+    }
+
+    /**
+     * Only the status columns are written, so a setting saved by another
+     * request while this synchronization ran is not reverted.
+     */
+    private function saveStatus(DomainBinding $binding): DomainBinding
+    {
+        if ($binding->id === null) {
+            return $this->bindings->save($binding);
+        }
+
+        $this->bindings->saveStatus($binding);
+
+        return $binding;
     }
 }

@@ -58,6 +58,22 @@ final class PleskBindingRepository implements BindingRepository
         return $binding;
     }
 
+    public function saveStatus(DomainBinding $binding): void
+    {
+        if ($binding->id === null) {
+            $this->save($binding);
+
+            return;
+        }
+
+        $this->db->update(self::TABLE, [
+            'status' => $binding->status->value,
+            'last_error' => $binding->lastError,
+            'last_synced_at' => $binding->lastSyncedAt?->format('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ], ['id = ?' => $binding->id->value]);
+    }
+
     public function findByDomainId(DomainId $domainId): ?DomainBinding
     {
         $row = $this->db->fetchRow(

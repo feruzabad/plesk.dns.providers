@@ -97,7 +97,7 @@ final readonly class CaptureZone
             return;
         }
 
-        $this->bindings->save($binding->withStatus(BindingStatus::Pending, self::PAUSED_MESSAGE));
+        $this->bindings->saveStatus($binding->withStatus(BindingStatus::Pending, self::PAUSED_MESSAGE));
     }
 
     public function captureDeleted(ZoneName $zoneName): void

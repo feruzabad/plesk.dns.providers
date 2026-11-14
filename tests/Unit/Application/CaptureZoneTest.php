@@ -139,10 +139,11 @@ final class CaptureZoneTest extends TestCase
         $client->expects(self::never())->method('applyRecords');
         $bindings = self::createMock(BindingRepository::class);
         $bindings->method('findByZoneName')->willReturn($this->binding(BindingStatus::Active));
-        $bindings->expects(self::once())->method('save')->with(self::callback(
+        $bindings->expects(self::never())->method('save');
+        $bindings->expects(self::once())->method('saveStatus')->with(self::callback(
             static fn (DomainBinding $binding): bool => $binding->status === BindingStatus::Pending
                 && $binding->lastError === 'i18n:noteSyncPaused',
-        ))->willReturnArgument(0);
+        ));
 
         $this->captureZone(self::ADMIN, self::ADMIN, $client, $bindings)->capturePaused($this->zone);
     }
@@ -156,6 +157,7 @@ final class CaptureZoneTest extends TestCase
         $bindings = self::createMock(BindingRepository::class);
         $bindings->method('findByZoneName')->willReturnOnConsecutiveCalls($this->binding(BindingStatus::Orphaned), null);
         $bindings->expects(self::never())->method('save');
+        $bindings->expects(self::never())->method('saveStatus');
         $capture = $this->captureZone(self::ADMIN, self::ADMIN, $client, $bindings);
 
         $capture->capturePaused($this->zone);
