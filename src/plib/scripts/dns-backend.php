@@ -22,20 +22,26 @@ try {
             continue;
         }
 
-        if ($command->type === PleskCommandType::Delete) {
-            $capture->captureDeleted($command->zone->name);
-            continue;
-        }
+        // One payload can carry several zones. A failure in one of them must
+        // not keep the others from being handled.
+        try {
+            if ($command->type === PleskCommandType::Delete) {
+                $capture->captureDeleted($command->zone->name);
+                continue;
+            }
 
-        if (!$enabled) {
-            // A disabled extension does not synchronize. The change is noted
-            // and synchronized by the retry task after the extension is
-            // enabled again.
-            $capture->capturePaused($command->zone->name);
-            continue;
-        }
+            if (!$enabled) {
+                // A disabled extension does not synchronize. The change is
+                // noted and synchronized by the retry task after the
+                // extension is enabled again.
+                $capture->capturePaused($command->zone->name);
+                continue;
+            }
 
-        $capture->capture($command->zone->name);
+            $capture->capture($command->zone->name);
+        } catch (Throwable $exception) {
+            PleskLogger::error($command->zone->name->value . ': ' . $exception->getMessage());
+        }
     }
 } catch (Throwable $exception) {
     PleskLogger::error($exception->getMessage());
