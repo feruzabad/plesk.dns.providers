@@ -22,7 +22,16 @@ final readonly class IpAddress
 
         Assertion::true($isV4 || $isV6, 'Expected an IPv4 or IPv6 address.');
 
-        return new self($normalized, $isV4 ? IpVersion::V4 : IpVersion::V6);
+        // One textual form per address, so that the panel's and the
+        // provider's spelling of the same IPv6 address compare equal
+        // (2001:0DB8:0:0::1 and 2001:db8::1).
+        $packed = inet_pton($normalized);
+        $canonical = $packed === false ? false : inet_ntop($packed);
+
+        return new self(
+            $canonical === false ? $normalized : $canonical,
+            $isV4 ? IpVersion::V4 : IpVersion::V6,
+        );
     }
 
     public function isV4(): bool
