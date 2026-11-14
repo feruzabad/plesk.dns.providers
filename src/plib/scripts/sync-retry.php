@@ -22,6 +22,13 @@ try {
     PleskLogger::error('Connection cleanup failed: ' . $exception->getMessage());
 }
 
+// A binding that keeps failing records a run every five minutes.
+try {
+    PleskServices::syncRuns()->prune(new DateTimeImmutable('-30 days'), 100);
+} catch (Throwable $exception) {
+    PleskLogger::error('Synchronization history cleanup failed: ' . $exception->getMessage());
+}
+
 if (!PleskServices::extensionEnabled()) {
     // A disabled extension does not synchronize.
     exit(0);

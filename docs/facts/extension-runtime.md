@@ -403,7 +403,10 @@ Validated live with `plesk bin extension --uninstall dns-providers`:
 `post-install.php` registers `sync-retry.php` with Plesk's scheduler every five
 minutes. The task ID is stored in `pm_Settings`; `pre-uninstall.php` removes the
 task. The task processes bindings in `error` or `pending` state and bindings
-with an open `resync_requested` flag, least recently changed first.
+with an open `resync_requested` flag, least recently changed first. It also
+deletes synchronization runs older than 30 days and keeps at most 100 runs
+per domain; a binding that keeps failing records one run every five
+minutes.
 
 ## Failure behavior
 

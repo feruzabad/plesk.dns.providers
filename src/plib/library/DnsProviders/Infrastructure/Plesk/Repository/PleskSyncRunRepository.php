@@ -49,6 +49,35 @@ final class PleskSyncRunRepository implements SyncRunRepository
         ]);
     }
 
+    public function prune(DateTimeImmutable $startedBefore, int $keepPerDomain): int
+    {
+        $keepPerDomain = max(1, $keepPerDomain);
+        $deleted = $this->db->delete(self::TABLE, [
+            'started_at < ?' => $startedBefore->format('Y-m-d H:i:s'),
+        ]);
+        $domainIds = $this->db->fetchCol(
+            'SELECT domain_id FROM ' . self::TABLE . ' GROUP BY domain_id HAVING COUNT(*) > ?',
+            [$keepPerDomain],
+        );
+
+        foreach ($domainIds as $domainId) {
+            // The newest run that is no longer kept; it and older runs go.
+            $cutoff = $this->db->fetchOne(
+                'SELECT id FROM ' . self::TABLE . ' WHERE domain_id = ? ORDER BY id DESC LIMIT 1 OFFSET ' . $keepPerDomain,
+                [$domainId],
+            );
+
+            if (is_numeric($cutoff)) {
+                $deleted += $this->db->delete(self::TABLE, [
+                    'domain_id = ?' => $domainId,
+                    'id <= ?' => (int) $cutoff,
+                ]);
+            }
+        }
+
+        return $deleted;
+    }
+
     public function listByDomain(DomainId $domainId, int $limit = 10): SyncRunCollection
     {
         $limit = max(1, min($limit, 50));
