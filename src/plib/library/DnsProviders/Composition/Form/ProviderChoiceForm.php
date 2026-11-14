@@ -54,7 +54,13 @@ final class ProviderChoiceForm extends \pm_Form_SubForm
      */
     public function isValid($data): bool
     {
-        $this->zoneName = CreationFormData::zoneName($data);
+        try {
+            $this->zoneName = CreationFormData::zoneName($data);
+        } catch (\Throwable $exception) {
+            // process() then ignores the choice; Plesk's form stays valid.
+            $this->zoneName = null;
+            PleskLogger::error('The new domain name could not be read: ' . $exception->getMessage());
+        }
 
         return parent::isValid(is_array($data) ? $data : []);
     }

@@ -7,6 +7,7 @@ require_once __DIR__ . '/../library/autoload.php';
 use PleskExt\DnsProviders\Composition\Form\ProviderChoiceForm;
 use PleskExt\DnsProviders\Composition\PleskServices;
 use PleskExt\DnsProviders\Extension;
+use PleskExt\DnsProviders\Infrastructure\Plesk\PleskLogger;
 
 final class Modules_DnsProviders_Form extends pm_Hook_Form
 {
@@ -22,21 +23,29 @@ final class Modules_DnsProviders_Form extends pm_Hook_Form
             return [];
         }
 
-        $actor = PleskServices::actor();
+        // The forms belong to Plesk. A failure of this extension must leave
+        // them working, only without the provider choice.
+        try {
+            $actor = PleskServices::actor();
 
-        if (!$actor->canAccessExtension()) {
+            if (!$actor->canAccessExtension()) {
+                return [];
+            }
+
+            PleskServices::schema();
+            $connections = PleskServices::connections()->listOwnedBy($actor->clientId);
+
+            if ($connections->isEmpty()) {
+                return [];
+            }
+
+            return [
+                Extension::FORM_KEY => new ProviderChoiceForm($actor, $connections),
+            ];
+        } catch (Throwable $exception) {
+            PleskLogger::error('The DNS provider choice is not offered: ' . $exception->getMessage());
+
             return [];
         }
-
-        PleskServices::schema();
-        $connections = PleskServices::connections()->listOwnedBy($actor->clientId);
-
-        if ($connections->isEmpty()) {
-            return [];
-        }
-
-        return [
-            Extension::FORM_KEY => new ProviderChoiceForm($actor, $connections),
-        ];
     }
 }
