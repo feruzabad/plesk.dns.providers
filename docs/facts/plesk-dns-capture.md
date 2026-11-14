@@ -68,6 +68,12 @@ Observed details:
   containing the full zone.
 - Deleting a domain produced a `delete` command with the zone name and an empty
   record list.
+  The domain's row in `domains` was already gone when the backend ran
+  (2026-11-14).
+- Switching a domain's DNS service off (`dns --off`, `site --update -dns
+  false`) called the backend not at all; switching it on produced an `update`
+  with the full zone (2026-11-14). A `delete` for a domain that still exists
+  keeps the binding.
 - The first invocation in a sequence can contain an empty stdin payload
   (`[]` or an empty string).
 - Records have no provider-independent ID.

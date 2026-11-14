@@ -173,9 +173,30 @@ final class CaptureZoneTest extends TestCase
         self::assertNotNull($pending);
         $this->pending->markFailed($pending, 'boom');
 
-        $this->captureZone(self::ADMIN, self::ADMIN, self::createStub(ProviderClient::class))->captureDeleted($this->zone);
+        $this->captureZone(self::ADMIN, self::ADMIN, self::createStub(ProviderClient::class), domainExists: false)
+            ->captureDeleted($this->zone);
 
         self::assertSame([], $this->pending->listFailed(ClientId::fromInt(self::ADMIN)));
+    }
+
+    public function testADeletionForADomainThatStillExistsKeepsTheBinding(): void
+    {
+        $bindings = self::createMock(BindingRepository::class);
+        $bindings->method('findByZoneName')->willReturn($this->binding(BindingStatus::Active));
+        $bindings->expects(self::never())->method('delete');
+
+        $this->captureZone(self::ADMIN, self::ADMIN, self::createStub(ProviderClient::class), $bindings)
+            ->captureDeleted($this->zone);
+    }
+
+    public function testADeletionForARemovedDomainRemovesTheBinding(): void
+    {
+        $bindings = self::createMock(BindingRepository::class);
+        $bindings->method('findByZoneName')->willReturn($this->binding(BindingStatus::Active));
+        $bindings->expects(self::once())->method('delete');
+
+        $this->captureZone(self::ADMIN, self::ADMIN, self::createStub(ProviderClient::class), $bindings, domainExists: false)
+            ->captureDeleted($this->zone);
     }
 
     private function captureZone(
@@ -183,6 +204,7 @@ final class CaptureZoneTest extends TestCase
         int $connectionOwner,
         ProviderClient $client,
         ?BindingRepository $bindings = null,
+        bool $domainExists = true,
     ): CaptureZone {
         $hierarchy = new ClientHierarchy(
             new ClientNode(ClientId::fromInt(self::ADMIN), ClientType::Admin, null),
@@ -207,7 +229,7 @@ final class CaptureZoneTest extends TestCase
 
         $domains = self::createStub(DomainRepository::class);
         $domains->method('find')->willReturn($domain);
-        $domains->method('findByZoneName')->willReturn($domain);
+        $domains->method('findByZoneName')->willReturn($domainExists ? $domain : null);
         $clients = self::createStub(ClientHierarchyRepository::class);
         $clients->method('load')->willReturn($hierarchy);
         $connections = self::createStub(ConnectionRepository::class);

@@ -100,8 +100,18 @@ final readonly class CaptureZone
         $this->bindings->saveStatus($binding->withStatus(BindingStatus::Pending, self::PAUSED_MESSAGE));
     }
 
+    /**
+     * Plesk sends a deletion after the domain is removed. It sends nothing
+     * when the domain's DNS service is switched off, and an update when it is
+     * switched on. A deletion for a domain that still exists is therefore
+     * not a removed domain, and the binding is kept.
+     */
     public function captureDeleted(ZoneName $zoneName): void
     {
+        if ($this->domains->findByZoneName($zoneName) !== null) {
+            return;
+        }
+
         $this->pendingBindings->deleteForZone($zoneName);
 
         $binding = $this->bindings->findByZoneName($zoneName);
