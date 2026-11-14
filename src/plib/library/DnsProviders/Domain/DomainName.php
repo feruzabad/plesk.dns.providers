@@ -8,7 +8,10 @@ use Assert\Assertion;
 
 final readonly class DomainName
 {
-    private const LABEL = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+    // Underscores are not valid in host names, but they are common in the
+    // targets of CNAME records (Microsoft 365 DKIM, ACM validation) and of
+    // other records, and both Plesk and the providers store them.
+    private const LABEL = '[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?';
     private const PATTERN = '/^(?:' . self::LABEL . '\.)*' . self::LABEL . '$/';
 
     private function __construct(
