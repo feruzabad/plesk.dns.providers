@@ -227,6 +227,37 @@ final class CloudflareClientTest extends TestCase
         );
     }
 
+    public function testKeepsLiveRecordWhenItsReplacementIsRejected(): void
+    {
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-a', 'A', 'www.example.com', '192.0.2.10', 300),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+        ]);
+
+        // Cloudflare accepts a TTL of 1 (automatic) or 60 to 86400 seconds.
+        $desired = RecordSet::fromRecords(new ARecord(
+            RecordName::fromString('www.example.com'),
+            Ttl::seconds(30),
+            IpAddress::fromString('192.0.2.20'),
+            RecordOptions::empty()->withBool('proxied', false),
+        ));
+
+        $result = $client->applyRecords($this->zone(), $desired);
+
+        self::assertSame(0, $result->deleted);
+        self::assertSame(0, $result->created);
+        self::assertTrue($result->hasFailures());
+        self::assertSame(
+            ['GET'],
+            array_map(static fn (RequestInterface $request): string => $request->getMethod(), $this->requests),
+        );
+    }
+
     /**
      * @param list<Response> $responses
      */

@@ -212,6 +212,10 @@ final class CloudflareClient implements ProviderClient
         $nameserverNames = array_keys($nameservers);
         $current = [];
         $desiredByIdentity = [];
+        // Type and name of desired records the provider would refuse. Their
+        // live counterparts are kept: deleting them would take a working
+        // record offline without being able to replace it.
+        $rejectedSlots = [];
         $failures = [];
         $created = 0;
         $updated = 0;
@@ -235,6 +239,7 @@ final class CloudflareClient implements ProviderClient
                 $this->capabilities()->validateRecord($record);
             } catch (InvalidArgumentException $exception) {
                 $failures[] = new RecordFailure($record, $exception->getMessage(), false);
+                $rejectedSlots[$this->slot($record)] = true;
                 continue;
             }
 
@@ -249,7 +254,10 @@ final class CloudflareClient implements ProviderClient
         }
 
         foreach ($current as $identity => $raw) {
-            if (array_key_exists($identity, $desiredByIdentity)) {
+            if (
+                array_key_exists($identity, $desiredByIdentity)
+                || array_key_exists($this->slot($raw->record), $rejectedSlots)
+            ) {
                 continue;
             }
 
@@ -371,6 +379,11 @@ final class CloudflareClient implements ProviderClient
             'DELETE',
             sprintf('zones/%s/dns_records/%s', rawurlencode($zone->id->value), rawurlencode($recordId)),
         );
+    }
+
+    private function slot(Record $record): string
+    {
+        return $record->type()->value . '|' . $record->name->value;
     }
 
     /**
