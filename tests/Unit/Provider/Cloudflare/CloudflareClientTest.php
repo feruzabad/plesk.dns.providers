@@ -227,6 +227,72 @@ final class CloudflareClientTest extends TestCase
         );
     }
 
+    public function testUpdatesAChangedValueInPlace(): void
+    {
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-a', 'A', 'www.example.com', '192.0.2.10', 300),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+            $this->response(['success' => true, 'result' => []]),
+        ]);
+
+        $desired = RecordSet::fromRecords(new ARecord(
+            RecordName::fromString('www.example.com'),
+            Ttl::seconds(300),
+            IpAddress::fromString('192.0.2.20'),
+            RecordOptions::empty()->withBool('proxied', false),
+        ));
+
+        $result = $client->applyRecords($this->zone(), $desired);
+
+        self::assertSame(1, $result->updated);
+        self::assertSame(0, $result->deleted);
+        self::assertSame(0, $result->created);
+        self::assertCount(2, $this->requests);
+        self::assertSame('PATCH', $this->requests[1]->getMethod());
+        self::assertSame('/client/v4/zones/zone-1/dns_records/record-a', $this->requests[1]->getUri()->getPath());
+        self::assertStringContainsString('192.0.2.20', (string) $this->requests[1]->getBody());
+    }
+
+    public function testPairsChangedValuesAndDeletesTheRest(): void
+    {
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-1', 'A', 'www.example.com', '192.0.2.1', 300),
+                    $this->recordPayload('record-2', 'A', 'www.example.com', '192.0.2.2', 300),
+                    $this->recordPayload('record-3', 'A', 'www.example.com', '192.0.2.3', 300),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+            $this->response(['success' => true, 'result' => []]),
+            $this->response(['success' => true, 'result' => []]),
+        ]);
+
+        $record = static fn (string $ip): ARecord => new ARecord(
+            RecordName::fromString('www.example.com'),
+            Ttl::seconds(300),
+            IpAddress::fromString($ip),
+            RecordOptions::empty()->withBool('proxied', false),
+        );
+
+        $result = $client->applyRecords($this->zone(), RecordSet::fromRecords($record('192.0.2.2'), $record('192.0.2.9')));
+
+        self::assertSame(1, $result->unchanged);
+        self::assertSame(1, $result->updated);
+        self::assertSame(1, $result->deleted);
+        self::assertSame(0, $result->created);
+        self::assertSame(
+            ['GET', 'DELETE', 'PATCH'],
+            array_map(static fn (RequestInterface $request): string => $request->getMethod(), $this->requests),
+        );
+    }
+
     public function testKeepsLiveRecordWhenItsReplacementIsRejected(): void
     {
         $client = $this->client([

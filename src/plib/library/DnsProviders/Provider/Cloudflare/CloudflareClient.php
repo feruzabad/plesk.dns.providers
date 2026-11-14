@@ -253,6 +253,10 @@ final class CloudflareClient implements ProviderClient
             $desiredByIdentity[$identity] = $record;
         }
 
+        // Live records that are no longer desired, by type and name.
+        /** @var array<string, list<CloudflareDnsRecord>> $obsolete */
+        $obsolete = [];
+
         foreach ($current as $identity => $raw) {
             if (
                 array_key_exists($identity, $desiredByIdentity)
@@ -261,37 +265,64 @@ final class CloudflareClient implements ProviderClient
                 continue;
             }
 
-            try {
-                $this->deleteRecord($zone, $raw->id);
-                $deleted++;
-                unset($current[$identity]);
-            } catch (ProviderException $exception) {
-                $this->recordFailure($exception, $raw->record, $failures);
-            }
+            $obsolete[$this->slot($raw->record)][] = $raw;
         }
 
+        /** @var list<array{CloudflareDnsRecord, Record}> $updates */
+        $updates = [];
+        $creates = [];
+
         foreach ($desiredByIdentity as $identity => $record) {
-            if (!array_key_exists($identity, $current)) {
-                try {
-                    $this->createRecord($zone, $record);
-                    $created++;
-                } catch (ProviderException $exception) {
-                    $this->recordFailure($exception, $record, $failures);
+            if (array_key_exists($identity, $current)) {
+                $existing = $current[$identity];
+
+                if ($existing->record->fingerprint() === $record->fingerprint()) {
+                    $unchanged++;
+                } else {
+                    $updates[] = [$existing, $record];
                 }
 
                 continue;
             }
 
-            $existing = $current[$identity];
+            // A new value for a name and type that has an obsolete record is
+            // written into that record, so the name never goes without one.
+            $slot = $this->slot($record);
 
-            if ($existing->record->fingerprint() === $record->fingerprint()) {
-                $unchanged++;
+            if (($obsolete[$slot] ?? []) !== []) {
+                $updates[] = [array_shift($obsolete[$slot]), $record];
                 continue;
             }
 
+            $creates[] = $record;
+        }
+
+        // Deletes go first: a host that changes between A/AAAA and CNAME
+        // must be free before the new type is created (Cloudflare 81053).
+        foreach ($obsolete as $records) {
+            foreach ($records as $raw) {
+                try {
+                    $this->deleteRecord($zone, $raw->id);
+                    $deleted++;
+                } catch (ProviderException $exception) {
+                    $this->recordFailure($exception, $raw->record, $failures);
+                }
+            }
+        }
+
+        foreach ($updates as [$existing, $record]) {
             try {
                 $this->updateRecord($zone, $existing->id, $record);
                 $updated++;
+            } catch (ProviderException $exception) {
+                $this->recordFailure($exception, $record, $failures);
+            }
+        }
+
+        foreach ($creates as $record) {
+            try {
+                $this->createRecord($zone, $record);
+                $created++;
             } catch (ProviderException $exception) {
                 $this->recordFailure($exception, $record, $failures);
             }
