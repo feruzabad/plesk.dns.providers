@@ -24,6 +24,9 @@ return [
     'exclude-namespaces' => [
         'PleskExt\DnsProviders',
         'Composer',
+        // Plesk's service container registers its logger under the global
+        // interface name; the package ships no copy of psr/log.
+        'Psr\Log',
     ],
     // Classes of Plesk and of this extension that live in the global namespace.
     'exclude-classes' => [

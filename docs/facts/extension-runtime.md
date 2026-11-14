@@ -81,7 +81,12 @@ The extension therefore ships a small PSR-4 loader in
    `library/DnsProviders`. Guzzle, the PSR packages, and `beberlei/assert` move
    to the `DnsProvidersVendor\` namespace, and the extension's `use` statements
    follow. Classes of Plesk (`pm_*`, `Zend_*`) and the extension's own classes
-   keep their names. PHP-Scoper is installed into `build/tools` as its own
+   keep their names, and so does `Psr\Log`: Plesk's service container
+   registers its logger under the global `Psr\Log\LoggerInterface` name, so a
+   prefixed name found nothing and every message went to the PHP error log.
+   `psr/log` is a development dependency only; at runtime Plesk's copy is
+   used. Messages appear in `/var/log/plesk/panel.log` as
+   `ERR [extension/dns-providers]` (2026-11-14). PHP-Scoper is installed into `build/tools` as its own
    Composer project at a pinned version.
 3. Regenerates the Composer autoloader from the prefixed package metadata,
    without an optimized class map (see Uninstall).

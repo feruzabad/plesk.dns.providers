@@ -20,7 +20,8 @@ installation, not on the development machine.
 - [ ] The ZIP is about 730 KB and contains production dependencies only.
 - [ ] Inspect the ZIP: no `tests/`, no lock file of the development tree, no
       `.git`, and no development dependencies.
-- [ ] PHP-Scoper moved Guzzle, PSR, and Assert into `DnsProvidersVendor`.
+- [ ] PHP-Scoper moved Guzzle, the PSR HTTP packages, and Assert into
+      `DnsProvidersVendor`; the ZIP has no `vendor/psr/log`.
 - [ ] The Composer autoloader has no optimized class map (uninstall warnings).
 
 ## Clean install (*server*)
