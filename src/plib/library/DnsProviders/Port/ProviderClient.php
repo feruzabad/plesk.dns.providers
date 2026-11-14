@@ -35,5 +35,13 @@ interface ProviderClient
 
     public function snapshot(ProviderZone $zone): ZoneSnapshot;
 
-    public function applyRecords(ProviderZone $zone, RecordSet $desired): ApplyResult;
+    /**
+     * Reconciles the provider zone with the desired records. The apex NS
+     * records and the address records of the name servers they name belong
+     * to the provider and are left alone, as are address records at the
+     * given name-server host names of the panel.
+     *
+     * @param list<string> $nameserverHosts host names of the panel's own apex name servers
+     */
+    public function applyRecords(ProviderZone $zone, RecordSet $desired, array $nameserverHosts = []): ApplyResult;
 }

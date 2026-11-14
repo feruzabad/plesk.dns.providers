@@ -188,10 +188,18 @@ final readonly class SyncBinding
                 );
             }
 
-            $desired = $this->dnsZones->load($binding->zoneName, $this->proxyPolicy($binding))->records
+            $inPanel = $this->dnsZones->load($binding->zoneName, $this->proxyPolicy($binding))->records;
+            $desired = $inPanel
                 ->withoutNameserverGlue($binding->zoneName)
                 ->withoutApexNameservers($binding->zoneName);
-            $result = $client->applyRecords($providerZone, $desired);
+            // Records at the names of Plesk's own name servers are not
+            // synchronized, so the provider's records at those names are
+            // left alone instead of being deleted.
+            $result = $client->applyRecords(
+                $providerZone,
+                $desired,
+                $inPanel->apexNameserverNames($binding->zoneName),
+            );
             $status = $providerZone->isActive() ? BindingStatus::Active : BindingStatus::Pending;
             $lastError = null;
 

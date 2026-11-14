@@ -293,6 +293,24 @@ final class CloudflareClientTest extends TestCase
         );
     }
 
+    public function testLeavesRecordsAtThePanelsNameserverNamesAlone(): void
+    {
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-ns1', 'A', 'ns1.example.com', '198.51.100.7', 300),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+        ]);
+
+        $result = $client->applyRecords($this->zone(), RecordSet::fromRecords(), ['ns1.example.com']);
+
+        self::assertSame(0, $result->deleted);
+        self::assertSame(['GET'], array_map(static fn (RequestInterface $request): string => $request->getMethod(), $this->requests));
+    }
+
     public function testKeepsLiveRecordWhenItsReplacementIsRejected(): void
     {
         $client = $this->client([

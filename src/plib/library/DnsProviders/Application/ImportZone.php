@@ -186,8 +186,16 @@ final readonly class ImportZone
         }
 
         $snapshot = $client->snapshot($providerZone);
+        $panelZone = $this->dnsZones->load($domain->name, new ProxyPolicy($proxyWebRecords))->records;
+        // The name-server host names of either side are left out on both
+        // sides. Plesk cannot remove its own glue records, and the
+        // synchronization does not touch provider records at those names.
+        $glueNames = array_values(array_unique([
+            ...$snapshot->records->apexNameserverNames($domain->name),
+            ...$panelZone->apexNameserverNames($domain->name),
+        ]));
         $atProvider = $snapshot->records
-            ->withoutNameserverGlue($domain->name)
+            ->withoutAddressRecordsAt($glueNames)
             ->withoutApexNameservers($domain->name);
         $proxiedByName = [];
 
@@ -201,7 +209,7 @@ final readonly class ImportZone
         // proxied record is not a difference. The chosen setting is only the
         // default for records added later.
         $inPanel = $this->dnsZones->load($domain->name, new ProxyPolicy($proxyWebRecords, $proxiedByName))->records
-            ->withoutNameserverGlue($domain->name)
+            ->withoutAddressRecordsAt($glueNames)
             ->withoutApexNameservers($domain->name);
         $diff = RecordSetDiff::between($atProvider, $inPanel);
         $toAdd = $diff->toCreate;

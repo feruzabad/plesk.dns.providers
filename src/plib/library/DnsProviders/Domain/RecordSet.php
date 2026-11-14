@@ -99,13 +99,19 @@ final class RecordSet implements Countable, IteratorAggregate
      */
     public function withoutNameserverGlue(ZoneName $zone): self
     {
-        $targets = $this->apexNameserverNames($zone);
+        return $this->withoutAddressRecordsAt($this->apexNameserverNames($zone));
+    }
 
-        if ($targets === []) {
+    /**
+     * @param list<string> $names
+     */
+    public function withoutAddressRecordsAt(array $names): self
+    {
+        if ($names === []) {
             return $this;
         }
 
-        $lookup = array_fill_keys($targets, true);
+        $lookup = array_fill_keys($names, true);
 
         return new self(array_filter(
             $this->records,

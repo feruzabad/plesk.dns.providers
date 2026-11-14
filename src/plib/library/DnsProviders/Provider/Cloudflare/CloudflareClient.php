@@ -198,10 +198,10 @@ final class CloudflareClient implements ProviderClient
         );
     }
 
-    public function applyRecords(ProviderZone $zone, RecordSet $desired): ApplyResult
+    public function applyRecords(ProviderZone $zone, RecordSet $desired, array $nameserverHosts = []): ApplyResult
     {
         $listing = $this->fetchListing($zone);
-        $nameservers = [];
+        $nameservers = array_fill_keys($nameserverHosts, true);
 
         foreach ($listing->records as $raw) {
             if ($raw->record instanceof NsRecord && $zone->name->isApexOf($raw->record->name)) {
@@ -418,7 +418,7 @@ final class CloudflareClient implements ProviderClient
     }
 
     /**
-     * @param list<string> $nameservers the target names of the provider's apex NS records
+     * @param list<string> $nameservers the provider's apex name servers and the panel's name-server host names
      */
     private function isProviderManaged(ProviderZone $zone, Record $record, array $nameservers): bool
     {

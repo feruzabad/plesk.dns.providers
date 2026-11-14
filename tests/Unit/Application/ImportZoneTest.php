@@ -208,6 +208,31 @@ final class ImportZoneTest extends TestCase
         );
     }
 
+    public function testIgnoresProviderRecordsAtThePanelsNameserverNames(): void
+    {
+        $panel = new InMemoryPanelZone(
+            RecordFactory::ns('example.com', 'ns1.example.com'),
+            RecordFactory::a('ns1.example.com', '203.0.113.1'),
+        );
+        // A zone moved from self-hosted DNS often keeps its old name-server
+        // host at the provider, here with another address.
+        $provider = [
+            RecordFactory::a('ns1.example.com', '198.51.100.7'),
+            RecordFactory::a('www.example.com', '192.0.2.10'),
+        ];
+
+        $plan = $this->importZone($panel, $provider)
+            ->plan($this->admin(), DomainId::fromInt(10), $this->connectionId(), false);
+
+        self::assertSame(['www.example.com'], $this->names($plan->toAdd));
+        self::assertSame([], $this->names($plan->toRemove));
+
+        $result = $this->importZone($panel, $provider)->import($this->admin(), DomainId::fromInt(10), $this->connectionId(), false);
+
+        self::assertTrue($result->isBound());
+        self::assertSame(['add A www.example.com'], $panel->log);
+    }
+
     public function testReportsProgressAfterEveryWrittenRecord(): void
     {
         $panel = new InMemoryPanelZone(RecordFactory::a('old.example.com', '203.0.113.1'));

@@ -50,7 +50,11 @@ Observed details:
   be deleted while the apex NS records point at them ("Inconsistent zone").
   The import and the reconciliation therefore ignore address records whose
   name is the target of an apex NS record; those records are infrastructure,
-  not zone content.
+  not zone content. The names of both sides count: an import leaves out
+  address records at Plesk's or the provider's name-server host names on
+  both sides, and the reconciliation neither creates nor deletes provider
+  records at Plesk's name-server host names (a zone moved from self-hosted
+  DNS often keeps its old `ns1` host at the provider).
 
 ## Limits of the import
 
