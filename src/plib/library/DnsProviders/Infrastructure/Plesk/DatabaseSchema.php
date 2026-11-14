@@ -4,11 +4,50 @@ declare(strict_types=1);
 
 namespace PleskExt\DnsProviders\Infrastructure\Plesk;
 
+use Throwable;
 use Zend_Db_Adapter_Abstract;
 
+/**
+ * Creates and migrates the extension's tables.
+ *
+ * The statements work on MySQL and MariaDB: columns and indexes added after
+ * a table was created are checked in information_schema first, because
+ * MySQL has no ADD COLUMN IF NOT EXISTS. The installed version is stored in
+ * its own table, so a normal request reads one row instead of running DDL.
+ */
 final readonly class DatabaseSchema
 {
+    /**
+     * Raise it whenever a statement, column, or index is added.
+     */
+    public const VERSION = 1;
+
+    private const VERSION_TABLE = 'dns_providers_schema';
+
+    private const LOCK = 'dns_providers_schema';
+
+    /**
+     * Columns added after the first release of their table.
+     *
+     * @var list<array{string, string, string}> table, column, definition
+     */
+    private const COLUMNS = [
+        ['dns_providers_bindings', 'proxy_web_records', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER auto_sync'],
+        ['dns_providers_bindings', 'resync_requested', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER last_synced_at'],
+        ['dns_providers_pending_bindings', 'zone_name', 'VARCHAR(255) NULL AFTER connection_id'],
+        ['dns_providers_pending_bindings', 'failed_at', 'DATETIME NULL AFTER consumed_at'],
+        ['dns_providers_pending_bindings', 'error', 'TEXT NULL AFTER failed_at'],
+    ];
+
+    /**
+     * @var list<array{string, string, string}> table, index, columns
+     */
+    private const INDEXES = [
+        ['dns_providers_pending_bindings', 'zone_name', 'zone_name'],
+    ];
+
     private const TABLES = [
+        'dns_providers_schema',
         'dns_providers_sync_runs',
         'dns_providers_record_proxy',
         'dns_providers_pending_bindings',
@@ -24,9 +63,76 @@ final readonly class DatabaseSchema
 
     public function ensure(): void
     {
+        if ($this->installedVersion() >= self::VERSION) {
+            return;
+        }
+
+        // Two requests may arrive at a fresh installation at once.
+        $this->db->fetchOne('SELECT GET_LOCK(?, 30)', [self::LOCK]);
+
+        try {
+            if ($this->installedVersion() >= self::VERSION) {
+                return;
+            }
+
+            $this->migrate();
+        } finally {
+            $this->db->fetchOne('SELECT RELEASE_LOCK(?)', [self::LOCK]);
+        }
+    }
+
+    private function migrate(): void
+    {
         foreach ($this->statements() as $statement) {
             $this->db->query($statement);
         }
+
+        foreach (self::COLUMNS as [$table, $column, $definition]) {
+            if (!$this->exists('COLUMNS', 'COLUMN_NAME', $table, $column)) {
+                $this->db->query(sprintf('ALTER TABLE %s ADD COLUMN %s %s', $table, $column, $definition));
+            }
+        }
+
+        foreach (self::INDEXES as [$table, $index, $columns]) {
+            if (!$this->exists('STATISTICS', 'INDEX_NAME', $table, $index)) {
+                $this->db->query(sprintf('ALTER TABLE %s ADD INDEX %s (%s)', $table, $index, $columns));
+            }
+        }
+
+        $this->db->query('DELETE FROM ' . self::VERSION_TABLE);
+        $this->db->insert(self::VERSION_TABLE, ['version' => self::VERSION]);
+    }
+
+    /**
+     * @phpstan-impure another request may have migrated meanwhile
+     */
+    private function installedVersion(): int
+    {
+        try {
+            $version = $this->db->fetchOne('SELECT MAX(version) FROM ' . self::VERSION_TABLE);
+        } catch (Throwable) {
+            // Before the first migration the table does not exist.
+            return 0;
+        }
+
+        return is_numeric($version) ? (int) $version : 0;
+    }
+
+    /**
+     * @param 'COLUMNS'|'STATISTICS' $view
+     */
+    private function exists(string $view, string $nameColumn, string $table, string $name): bool
+    {
+        $count = $this->db->fetchOne(
+            sprintf(
+                'SELECT COUNT(*) FROM information_schema.%s WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND %s = ?',
+                $view,
+                $nameColumn,
+            ),
+            [$table, $name],
+        );
+
+        return is_numeric($count) && (int) $count > 0;
     }
 
     /**
@@ -46,6 +152,11 @@ final readonly class DatabaseSchema
     private function statements(): array
     {
         return [
+            <<<'SQL'
+CREATE TABLE IF NOT EXISTS dns_providers_schema (
+    version INT UNSIGNED NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+SQL,
             <<<'SQL'
 CREATE TABLE IF NOT EXISTS dns_providers_connections (
     id VARCHAR(64) NOT NULL,
@@ -95,12 +206,6 @@ CREATE TABLE IF NOT EXISTS dns_providers_bindings (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 SQL,
             <<<'SQL'
-ALTER TABLE dns_providers_bindings ADD COLUMN IF NOT EXISTS proxy_web_records TINYINT(1) NOT NULL DEFAULT 0 AFTER auto_sync
-SQL,
-            <<<'SQL'
-ALTER TABLE dns_providers_bindings ADD COLUMN IF NOT EXISTS resync_requested TINYINT(1) NOT NULL DEFAULT 0 AFTER last_synced_at
-SQL,
-            <<<'SQL'
 CREATE TABLE IF NOT EXISTS dns_providers_pending_bindings (
     id INT UNSIGNED NOT NULL AUTO_INCREMENT,
     managed_by_client_id INT UNSIGNED NOT NULL,
@@ -111,13 +216,6 @@ CREATE TABLE IF NOT EXISTS dns_providers_pending_bindings (
     KEY managed_by_client_id (managed_by_client_id),
     KEY consumed_at (consumed_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-SQL,
-            <<<'SQL'
-ALTER TABLE dns_providers_pending_bindings
-    ADD COLUMN IF NOT EXISTS zone_name VARCHAR(255) NULL AFTER connection_id,
-    ADD COLUMN IF NOT EXISTS failed_at DATETIME NULL AFTER consumed_at,
-    ADD COLUMN IF NOT EXISTS error TEXT NULL AFTER failed_at,
-    ADD INDEX IF NOT EXISTS zone_name (zone_name)
 SQL,
             <<<'SQL'
 CREATE TABLE IF NOT EXISTS dns_providers_sync_runs (

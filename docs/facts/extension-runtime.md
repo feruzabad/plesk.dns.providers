@@ -11,6 +11,21 @@ Observed on Plesk Obsidian 18.0.82.2, Debian 13.
 The Plesk panel may run a newer PHP version; the extension code must remain
 compatible with PHP 8.3.
 
+## Database schema
+
+Plesk runs on MariaDB (Debian, the test server) or MySQL (for example
+Ubuntu), so the schema uses only statements both accept. MySQL 8.0 rejects
+`ADD COLUMN IF NOT EXISTS` and `ADD INDEX IF NOT EXISTS` (error 1064); the
+0.1.0 release used them and could not start on MySQL. `DatabaseSchema`
+therefore checks `information_schema` before it adds a column or an index.
+
+The installed schema version is stored in `dns_providers_schema`. Every
+entry point calls `ensure()`, which reads that one row and runs the DDL only
+when the version is older than `DatabaseSchema::VERSION`; a named lock keeps
+two first requests from migrating at once. Raise `VERSION` with every schema
+change. Checked against MySQL 8.0.46 in Docker (fresh install, upgrade of a
+0.1.0 schema, no DDL on the next call) and MariaDB on the test server.
+
 ## Packaging
 
 The repository uses a Plesk extension root under `src/`:
