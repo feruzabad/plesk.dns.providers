@@ -33,6 +33,7 @@ use PleskExt\DnsProviders\Port\Exception\AccessDenied;
 use PleskExt\DnsProviders\Port\Exception\AuthenticationFailed;
 use PleskExt\DnsProviders\Port\Exception\ProviderException;
 use PleskExt\DnsProviders\Port\Exception\ProviderUnavailable;
+use PleskExt\DnsProviders\Port\Exception\ProviderValidationFailed;
 use PleskExt\DnsProviders\Port\Exception\RateLimited;
 use PleskExt\DnsProviders\Port\Exception\ResourceNotFound;
 use PleskExt\DnsProviders\Port\ProviderClient;
@@ -40,6 +41,8 @@ use PleskExt\DnsProviders\Port\ProviderClient;
 final class CloudflareClient implements ProviderClient
 {
     private const PER_PAGE = 50;
+
+    private const ACCOUNT_TOKEN_PREFIX = 'cfat_';
 
     public function __construct(
         private readonly ClientInterface $http,
@@ -63,12 +66,47 @@ final class CloudflareClient implements ProviderClient
 
     public function verifyCredentials(): void
     {
-        $response = $this->request('GET', 'user/tokens/verify');
-        $result = $response->result();
+        try {
+            $result = $this->request('GET', 'user/tokens/verify')->result();
+        } catch (AuthenticationFailed|AccessDenied|ProviderValidationFailed $exception) {
+            // An account API token is verified within its account; the user
+            // endpoint is only for tokens of a user.
+            $result = $this->verifyAccountToken($exception);
+        }
+
         $status = $result['status'] ?? null;
 
         if ($status !== 'active') {
             throw new AuthenticationFailed('The Cloudflare API token is not active.');
+        }
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function verifyAccountToken(ProviderException $userTokenFailure): array
+    {
+        if ($this->accountId === null) {
+            if (str_starts_with($this->token->reveal(), self::ACCOUNT_TOKEN_PREFIX)) {
+                throw new AuthenticationFailed(
+                    'This is a Cloudflare account API token. Enter the ID of its account.',
+                    false,
+                    $userTokenFailure,
+                );
+            }
+
+            throw $userTokenFailure;
+        }
+
+        try {
+            return $this->request(
+                'GET',
+                sprintf('accounts/%s/tokens/verify', rawurlencode($this->accountId->value)),
+            )->result();
+        } catch (AuthenticationFailed|AccessDenied|ProviderValidationFailed|ResourceNotFound) {
+            // Neither a valid user token nor a token of this account: the
+            // user endpoint's answer is the more useful one.
+            throw $userTokenFailure;
         }
     }
 

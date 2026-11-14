@@ -50,12 +50,17 @@ final readonly class AddConnection
         $factory = $this->providers->get($providerId);
         $secret = Secret::fromString(json_encode(['api_token' => $apiToken], JSON_THROW_ON_ERROR));
         $connectionId = ConnectionId::random();
+        // The requested account is known to the client from the start: an
+        // account API token can only be verified within its account.
+        $requestedAccount = $accountId !== null && trim($accountId) !== ''
+            ? ProviderAccountId::fromString(trim($accountId))
+            : null;
         $transient = new ProviderConnection(
             $connectionId,
             $providerId,
             $actor->clientId,
             $label,
-            null,
+            $requestedAccount,
             ConnectionStatus::Pending,
         );
         $client = $factory->create($transient, $secret);

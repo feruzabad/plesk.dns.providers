@@ -53,9 +53,45 @@ final class CloudflareClientTest extends TestCase
                 'success' => false,
                 'errors' => [['code' => 10000, 'message' => 'Authentication error']],
             ], 401),
+            $this->response([
+                'success' => false,
+                'errors' => [['code' => 10000, 'message' => 'Not an account token']],
+            ], 401),
         ]);
 
         $this->expectException(AuthenticationFailed::class);
+        $this->expectExceptionMessage('Authentication error');
+
+        $client->verifyCredentials();
+    }
+
+    public function testVerifiesAnAccountTokenWithinItsAccount(): void
+    {
+        $client = $this->client([
+            $this->response([
+                'success' => false,
+                'errors' => [['code' => 1000, 'message' => 'Invalid API Token']],
+            ], 401),
+            $this->response(['success' => true, 'result' => ['id' => 'token-1', 'status' => 'active']]),
+        ], 'cfat_test-token');
+
+        $client->verifyCredentials();
+
+        self::assertSame('/client/v4/user/tokens/verify', $this->requests[0]->getUri()->getPath());
+        self::assertSame('/client/v4/accounts/account-1/tokens/verify', $this->requests[1]->getUri()->getPath());
+    }
+
+    public function testAsksForTheAccountOfAnAccountToken(): void
+    {
+        $client = $this->client([
+            $this->response([
+                'success' => false,
+                'errors' => [['code' => 1000, 'message' => 'Invalid API Token']],
+            ], 401),
+        ], 'cfat_test-token', null);
+
+        $this->expectException(AuthenticationFailed::class);
+        $this->expectExceptionMessage('account API token');
 
         $client->verifyCredentials();
     }
@@ -345,7 +381,7 @@ final class CloudflareClientTest extends TestCase
     /**
      * @param list<Response> $responses
      */
-    private function client(array $responses): CloudflareClient
+    private function client(array $responses, string $token = 'test-token', ?string $accountId = 'account-1'): CloudflareClient
     {
         $mock = new MockHandler($responses);
         $stack = HandlerStack::create($mock);
@@ -363,8 +399,8 @@ final class CloudflareClientTest extends TestCase
                 'http_errors' => false,
                 'base_uri' => 'https://api.cloudflare.com/client/v4/',
             ]),
-            Secret::fromString('test-token'),
-            ProviderAccountId::fromString('account-1'),
+            Secret::fromString($token),
+            $accountId === null ? null : ProviderAccountId::fromString($accountId),
         );
     }
 

@@ -117,7 +117,7 @@ $messages = [
     'fieldLabel' => 'Connection label',
     'fieldApiToken' => 'Cloudflare API token',
     'fieldAccountId' => 'Cloudflare account ID (optional)',
-    'fieldAccountIdHint' => 'If the token sees exactly one account, the account is selected automatically.',
+    'fieldAccountIdHint' => 'If the token sees exactly one account, the account is selected automatically. Required for an account API token.',
     'connectionSaved' => 'Connection "%%label%%" was verified and saved.',
 
     // Remove connection
