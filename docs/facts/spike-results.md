@@ -43,7 +43,8 @@ Environment: Plesk Obsidian 18.0.82.2 (18.0.82.3 from 2026-11-14), PHP 8.3.36, C
 | Connection removal | Refused while a domain is bound; otherwise removes the connection and its credentials |
 | Zone deletion on unbind | Optional checkbox; deleted the bound zone in a second account, live zone untouched |
 | Release 0.1.0 clean install | Uninstalled to a server without the extension or a custom backend, then ran `docs/release-checklist.md`: tables and task created, backend off with a warning until enabled from "Server setup", unbound change ignored, bind/add/change/delete synced, disabled extension held a change back and the retry task caught up, unbind deleted the zone in a second account, `extension -g` kept all data |
-| Quality | 144 tests, PHPStan max, PHP-CS-Fixer, deptrac all green on PHP 8.3 and 8.4 |
+| Review fixes (2026-11-14) | A value change was one PATCH (record ID kept, nothing deleted); an underscore CNAME target was created; a provider A record at Plesk's `ns1` name survived a sync; a TTL-30 replacement was refused while the live record stayed; Plesk itself stores AAAA values compressed; the upgrade added `resync_requested` |
+| Quality | 169 tests, PHPStan max, PHP-CS-Fixer, deptrac all green on PHP 8.3 and 8.4 |
 
 ## Not yet validated
 
@@ -51,6 +52,11 @@ Environment: Plesk Obsidian 18.0.82.2 (18.0.82.3 from 2026-11-14), PHP 8.3.36, C
 - Drift detection.
 - IDN zones (an IDN host name inside a zone works).
 - Coexistence with another custom DNS backend.
+- Cloudflare account API tokens: verification follows Cloudflare's
+  documentation, but no account token was available; whether such a token can
+  list accounts is not documented.
+- Concurrent synchronizations of one zone and a backend payload with several
+  zones: unit-tested only.
 
 ## Resolved during the latest session
 

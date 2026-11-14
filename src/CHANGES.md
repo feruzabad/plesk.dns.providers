@@ -1,3 +1,21 @@
+# Unreleased
+
+* Keep a working record at the provider when its replacement is refused
+  there (for example a TTL below 60 seconds) instead of deleting it.
+* Change a record's value in place instead of deleting and re-creating it, so
+  the name never goes without a record.
+* Compare IPv6 addresses in their canonical form.
+* Synchronize CNAME, MX, SRV, and other targets that contain underscores,
+  such as Microsoft 365 DKIM selectors.
+* Leave provider records at the panel's own name-server host names alone, and
+  ignore them on both sides of an import.
+* Keep settings saved while a synchronization runs, and synchronize a change
+  that arrives while another synchronization of the zone is running.
+* Remove the binding of a domain that no longer exists from the retry task,
+  and keep failing bindings from blocking the retry of others.
+* Handle every zone of a DNS change even when one of them fails.
+* Accept Cloudflare account API tokens; enter the account ID with the token.
+
 # 0.1.0
 
 * Initial extension skeleton.
