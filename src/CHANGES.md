@@ -15,6 +15,16 @@
   and keep failing bindings from blocking the retry of others.
 * Handle every zone of a DNS change even when one of them fails.
 * Accept Cloudflare account API tokens; enter the account ID with the token.
+* Work on Plesk servers with MySQL: the database migration used statements
+  only MariaDB accepts. The schema is now migrated only when it is out of
+  date instead of on every request.
+* Never break Plesk's Add Domain and Add Subscription forms; on an error the
+  provider choice is left out.
+* Keep a binding when Plesk reports a zone deletion for a domain that still
+  exists.
+* Write extension errors to Plesk's panel log again.
+* Delete synchronization history older than 30 days, keeping at most 100
+  runs per domain.
 
 # 0.1.0
 
