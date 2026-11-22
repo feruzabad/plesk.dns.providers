@@ -380,6 +380,36 @@ final class CloudflareClientTest extends TestCase
         );
     }
 
+    public function testLeavesAProxiedRecordWithAPanelTtlAlone(): void
+    {
+        // Cloudflare stores every proxied record with the automatic TTL.
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    ['id' => 'record-a', 'type' => 'A', 'name' => 'www.example.com', 'content' => '192.0.2.10', 'ttl' => 1, 'proxied' => true],
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+        ]);
+
+        $desired = RecordSet::fromRecords(new ARecord(
+            RecordName::fromString('www.example.com'),
+            Ttl::seconds(3600),
+            IpAddress::fromString('192.0.2.10'),
+            RecordOptions::empty()->withBool('proxied', true),
+        ));
+
+        $result = $client->applyRecords($this->zone(), $desired);
+
+        self::assertSame(1, $result->unchanged);
+        self::assertSame(0, $result->updated);
+        self::assertSame(
+            ['GET'],
+            array_map(static fn (RequestInterface $request): string => $request->getMethod(), $this->requests),
+        );
+    }
+
     public function testKeepsLiveRecordsOfAPanelRecordThatCannotBeRead(): void
     {
         $client = $this->client([

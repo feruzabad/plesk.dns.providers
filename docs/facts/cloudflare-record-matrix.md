@@ -43,7 +43,9 @@ Plesk record types are taken from the Plesk 18.0.82 `dns_recs` schema.
   pending, and the zone receives Cloudflare nameservers immediately.
 - A zone can be deleted through the API.
 - `proxied` is accepted for A, AAAA, and CNAME. Setting it to `true` forces TTL
-  `1` (automatic).
+  `1` (automatic). The reconciliation therefore compares a proxied record
+  without its panel TTL; otherwise a proxied record with an explicit TTL in
+  Plesk was rewritten on every synchronization (fixed 2026-11-22).
 - TXT `content` is zone-file notation (observed 2026-11-21):
   - Unquoted content is stored as given but trimmed: `  padded  ` becomes
     `padded`. A long unquoted value is stored and returned as one value.

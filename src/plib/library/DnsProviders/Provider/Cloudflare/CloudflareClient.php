@@ -25,6 +25,7 @@ use PleskExt\DnsProviders\Domain\RecordName;
 use PleskExt\DnsProviders\Domain\RecordSet;
 use PleskExt\DnsProviders\Domain\RecordType;
 use PleskExt\DnsProviders\Domain\Secret;
+use PleskExt\DnsProviders\Domain\Ttl;
 use PleskExt\DnsProviders\Domain\UnsupportedRecord;
 use PleskExt\DnsProviders\Domain\UnsupportedRecordCollection;
 use PleskExt\DnsProviders\Domain\ZoneName;
@@ -324,7 +325,7 @@ final class CloudflareClient implements ProviderClient
             if (array_key_exists($identity, $current)) {
                 $existing = $current[$identity];
 
-                if ($existing->record->fingerprint() === $record->fingerprint()) {
+                if ($this->storedFingerprint($existing->record) === $this->storedFingerprint($record)) {
                     $unchanged++;
                 } else {
                     $updates[] = [$existing, $record];
@@ -458,6 +459,19 @@ final class CloudflareClient implements ProviderClient
             'DELETE',
             sprintf('zones/%s/dns_records/%s', rawurlencode($zone->id->value), rawurlencode($recordId)),
         );
+    }
+
+    /**
+     * The fingerprint of a record as Cloudflare stores it. A proxied record
+     * always has the automatic TTL there, whatever TTL the panel gives it.
+     */
+    private function storedFingerprint(Record $record): string
+    {
+        if (!$record->type()->isProxyable() || !$record->options->boolOr('proxied', false)) {
+            return $record->fingerprint();
+        }
+
+        return sprintf('%s|%s|%s', $record->identityKey(), Ttl::auto()->fingerprint(), $record->options->fingerprint());
     }
 
     private function slot(Record $record): string
