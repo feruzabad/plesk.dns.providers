@@ -108,10 +108,16 @@ final readonly class DatabaseSchema
      */
     private function installedVersion(): int
     {
+        // Before the first migration the table does not exist. Plesk writes
+        // every failed query to its log as an error, so the table is looked
+        // up first instead of reading it and catching the failure.
+        if (!$this->exists('TABLES', 'TABLE_NAME', self::VERSION_TABLE, self::VERSION_TABLE)) {
+            return 0;
+        }
+
         try {
             $version = $this->db->fetchOne('SELECT MAX(version) FROM ' . self::VERSION_TABLE);
         } catch (Throwable) {
-            // Before the first migration the table does not exist.
             return 0;
         }
 
@@ -119,7 +125,7 @@ final readonly class DatabaseSchema
     }
 
     /**
-     * @param 'COLUMNS'|'STATISTICS' $view
+     * @param 'COLUMNS'|'STATISTICS'|'TABLES' $view
      */
     private function exists(string $view, string $nameColumn, string $table, string $name): bool
     {

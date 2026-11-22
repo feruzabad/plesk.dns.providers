@@ -22,9 +22,13 @@ therefore checks `information_schema` before it adds a column or an index.
 The installed schema version is stored in `dns_providers_schema`. Every
 entry point calls `ensure()`, which reads that one row and runs the DDL only
 when the version is older than `DatabaseSchema::VERSION`; a named lock keeps
-two first requests from migrating at once. Raise `VERSION` with every schema
-change. Checked against MySQL 8.0.46 in Docker (fresh install, upgrade of a
-0.1.0 schema, no DDL on the next call) and MariaDB on the test server.
+two first requests from migrating at once. It looks the table up in
+`information_schema` before reading it: Plesk's database adapter writes every
+failed query to `panel.log` as an error, so probing the missing table logged
+two errors on every fresh installation (fixed 2026-11-22). Raise `VERSION`
+with every schema change. Checked against MySQL 8.0.46 in Docker (fresh
+install, upgrade of a 0.1.0 schema, no DDL on the next call) and MariaDB on
+the test server.
 
 ## Packaging
 
