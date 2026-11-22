@@ -21,6 +21,11 @@ change or reject records.
   `disabled`, `deleting`, or `orphaned`.
 - Provider failures do not block the Plesk DNS operation. They are recorded on
   the binding, shown in the UI, and retried by a scheduled worker.
+- The retry task synchronizes bindings in error and bindings with a waiting
+  change every five minutes. A binding that synchronized successfully but
+  whose provider zone is not active yet (name servers not delegated) is
+  synchronized once an hour, which updates its status. (Amended 2026-11-22;
+  such a binding used to be synchronized every five minutes.)
 - Unsupported records are reported per record, not silently dropped. A Plesk
   record the extension cannot represent fails the synchronization with its
   name and reason, and provider records of the same type and name are kept,

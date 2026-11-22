@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PleskExt\DnsProviders\Port;
 
+use DateTimeImmutable;
 use PleskExt\DnsProviders\Domain\BindingCollection;
 use PleskExt\DnsProviders\Domain\ClientId;
 use PleskExt\DnsProviders\Domain\ConnectionId;
@@ -42,11 +43,15 @@ interface BindingRepository
     public function takeResyncRequest(DomainBinding $binding): bool;
 
     /**
-     * Bindings in error or waiting for the provider, and bindings with an
-     * open request for one more synchronization, least recently changed
-     * first.
+     * Bindings for the scheduled retry, least recently changed first: in
+     * error, with an open request for one more synchronization, or pending
+     * with a change waiting or without a successful synchronization yet.
+     *
+     * A pending binding whose last synchronization succeeded only waits for
+     * the provider to activate its zone. It is listed when that
+     * synchronization happened before $activationCheckBefore.
      */
-    public function listForRetry(int $limit = 20): BindingCollection;
+    public function listForRetry(DateTimeImmutable $activationCheckBefore, int $limit = 20): BindingCollection;
 
     public function listByConnection(ConnectionId $connectionId): BindingCollection;
 

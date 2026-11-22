@@ -135,12 +135,19 @@ final class PleskBindingRepository implements BindingRepository
         return $cleared > 0;
     }
 
-    public function listForRetry(int $limit = 20): BindingCollection
+    public function listForRetry(DateTimeImmutable $activationCheckBefore, int $limit = 20): BindingCollection
     {
         $limit = max(1, min($limit, 100));
         $rows = $this->db->fetchAll(
-            'SELECT * FROM ' . self::TABLE . ' WHERE status IN (?, ?) OR resync_requested = 1 ORDER BY updated_at ASC LIMIT ' . $limit,
-            [BindingStatus::Error->value, BindingStatus::Pending->value],
+            'SELECT * FROM ' . self::TABLE
+            . ' WHERE status = ? OR resync_requested = 1'
+            . ' OR (status = ? AND (last_error IS NOT NULL OR last_synced_at IS NULL OR last_synced_at < ?))'
+            . ' ORDER BY updated_at ASC LIMIT ' . $limit,
+            [
+                BindingStatus::Error->value,
+                BindingStatus::Pending->value,
+                $activationCheckBefore->format('Y-m-d H:i:s'),
+            ],
         );
         $bindings = [];
 

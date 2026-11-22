@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PleskExt\DnsProviders\Tests\Unit\Application;
 
+use DateTimeImmutable;
 use PleskExt\DnsProviders\Domain\BindingCollection;
 use PleskExt\DnsProviders\Domain\BindingId;
 use PleskExt\DnsProviders\Domain\BindingStatus;
@@ -103,15 +104,18 @@ final class InMemoryBindings implements BindingRepository
         return true;
     }
 
-    public function listForRetry(int $limit = 20): BindingCollection
+    public function listForRetry(DateTimeImmutable $activationCheckBefore, int $limit = 20): BindingCollection
     {
         $found = [];
 
         foreach ($this->changeOrder as $id) {
             $binding = $this->rows[$id];
+            $waitsForSync = $binding->status === BindingStatus::Pending
+                && ($binding->lastError !== null || $binding->lastSyncedAt === null || $binding->lastSyncedAt < $activationCheckBefore);
 
             if (
-                in_array($binding->status, [BindingStatus::Error, BindingStatus::Pending], true)
+                $binding->status === BindingStatus::Error
+                || $waitsForSync
                 || array_key_exists($id, $this->resyncRequested)
             ) {
                 $found[] = $binding;

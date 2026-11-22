@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace PleskExt\DnsProviders\Tests\Unit\Application;
 
 use Closure;
+use DateTimeImmutable;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Application\ProviderRegistry;
 use PleskExt\DnsProviders\Application\SyncBinding;
 use PleskExt\DnsProviders\Application\SyncRetry;
@@ -178,7 +180,7 @@ final class SyncBindingTest extends TestCase
         self::assertSame(0, $this->applied);
         self::assertSame(BindingStatus::Active, $this->stored()->status, 'The running synchronization owns the status.');
         self::assertSame([1 => true], $this->bindings->resyncRequested);
-        self::assertCount(1, $this->bindings->listForRetry());
+        self::assertCount(1, $this->bindings->listForRetry(new DateTimeImmutable()));
     }
 
     public function testRunsOnceMoreForAChangeThatArrivedMeanwhile(): void
@@ -193,7 +195,7 @@ final class SyncBindingTest extends TestCase
 
         self::assertSame(2, $this->applied);
         self::assertSame([], $this->bindings->resyncRequested);
-        self::assertCount(0, $this->bindings->listForRetry());
+        self::assertCount(0, $this->bindings->listForRetry(new DateTimeImmutable()));
     }
 
     public function testLeavesARequestToTheRetryTaskAfterTheLastRound(): void
@@ -206,7 +208,7 @@ final class SyncBindingTest extends TestCase
 
         self::assertSame(3, $this->applied);
         self::assertSame([1 => true], $this->bindings->resyncRequested);
-        self::assertCount(1, $this->bindings->listForRetry());
+        self::assertCount(1, $this->bindings->listForRetry(new DateTimeImmutable()));
     }
 
     public function testRemovesABindingWhoseDomainIsGone(): void
@@ -226,8 +228,59 @@ final class SyncBindingTest extends TestCase
         $retry = new SyncRetry($this->bindings, $this->syncBinding());
 
         $retry->run(1);
-        self::assertSame('second.example', $this->bindings->listForRetry(1)->all()[0]->zoneName->value);
+        self::assertSame('second.example', $this->bindings->listForRetry(new DateTimeImmutable(), 1)->all()[0]->zoneName->value);
         self::assertSame('Domain lookup failed.', $this->stored()->lastError);
+    }
+
+    public function testChecksAZoneWaitingForActivationOnlyOnceAnHour(): void
+    {
+        // The last synchronization succeeded; the provider has not activated
+        // the zone yet because its name servers are not delegated.
+        $this->bindings->saveStatus($this->stored()->withStatus(
+            BindingStatus::Pending,
+            null,
+            new DateTimeImmutable('-50 minutes'),
+        ));
+
+        (new SyncRetry($this->bindings, $this->syncBinding()))->run();
+
+        self::assertSame(0, $this->applied);
+    }
+
+    public function testChecksAZoneWaitingForActivationAgainAfterAnHour(): void
+    {
+        $this->bindings->saveStatus($this->stored()->withStatus(
+            BindingStatus::Pending,
+            null,
+            new DateTimeImmutable('-70 minutes'),
+        ));
+
+        (new SyncRetry($this->bindings, $this->syncBinding()))->run();
+
+        self::assertSame(1, $this->applied);
+    }
+
+    public function testRetriesAWaitingChangeOfAZoneThatIsNotActiveYet(): void
+    {
+        // Synchronized a moment ago, then a change was held back.
+        $this->bindings->saveStatus($this->stored()->withStatus(
+            BindingStatus::Pending,
+            UserError::STORED_PREFIX . 'noteSyncPaused',
+            new DateTimeImmutable('-1 minute'),
+        ));
+
+        (new SyncRetry($this->bindings, $this->syncBinding()))->run();
+
+        self::assertSame(1, $this->applied);
+    }
+
+    public function testRetriesABindingThatWasNeverSynchronized(): void
+    {
+        $this->bindings->saveStatus($this->stored()->withStatus(BindingStatus::Pending));
+
+        (new SyncRetry($this->bindings, $this->syncBinding()))->run();
+
+        self::assertSame(1, $this->applied);
     }
 
     private function syncBinding(): SyncBinding
