@@ -186,8 +186,19 @@ final readonly class ImportZone
             throw new UserError('errorNoProviderZone');
         }
 
+        $panel = $this->dnsZones->load($domain->name, new ProxyPolicy($proxyWebRecords));
+
+        foreach ($panel->unreadable as $record) {
+            // The import replaces the panel zone, but a record that cannot
+            // be read can neither be compared nor removed.
+            throw new UserError('errorImportUnreadable', [
+                'record' => $record->recordType . ' ' . $record->name->value,
+                'reason' => $record->reason,
+            ]);
+        }
+
         $snapshot = $client->snapshot($providerZone);
-        $panelZone = $this->dnsZones->load($domain->name, new ProxyPolicy($proxyWebRecords))->records;
+        $panelZone = $panel->records;
         // The name-server host names of either side are left out on both
         // sides. Plesk cannot remove its own glue records, and the
         // synchronization does not touch provider records at those names.

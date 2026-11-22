@@ -189,6 +189,25 @@ final class ImportZoneTest extends TestCase
         );
     }
 
+    public function testRefusesWhilePleskHasARecordItCannotRead(): void
+    {
+        // The import replaces the Plesk zone, but a record the extension cannot
+        // read can neither be compared nor removed.
+        $panel = new InMemoryPanelZone();
+        $panel->unreadable = [new UnsupportedRecord(RecordName::fromString('_long.example.com'), 'TXT', 'The value is too long.')];
+
+        try {
+            $this->importZone($panel, [RecordFactory::a('www.example.com', '192.0.2.10')])
+                ->plan($this->admin(), DomainId::fromInt(10), $this->connectionId(), false);
+            self::fail('The import must not start.');
+        } catch (UserError $error) {
+            self::assertSame('errorImportUnreadable', $error->messageKey);
+            self::assertSame(['record' => 'TXT _long.example.com', 'reason' => 'The value is too long.'], $error->parameters);
+        }
+
+        self::assertSame([], $panel->log);
+    }
+
     public function testPlanWritesNothingAndListsUnsupportedProviderRecords(): void
     {
         $panel = new InMemoryPanelZone(RecordFactory::a('old.example.com', '203.0.113.1'));

@@ -80,6 +80,9 @@ HTTPS parameters other than `alpn`, `port`, `ipv4hint`, `ipv6hint`, and
 domain zone. Quoted TXT content at Cloudflare is read as its value first, so
 the quotes of the zone-file notation are not part of it.
 
+The import does not start while the Plesk zone has a record the extension
+cannot read (2026-11-22).
+
 ## Live validation
 
 On `2951453.xyz`, after unbinding and changing both sides by hand:

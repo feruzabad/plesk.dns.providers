@@ -34,6 +34,7 @@ $messages = [
     'errorDnsZoneMissing' => 'The domain does not have an active Plesk DNS zone.',
     'errorAlreadyBound' => 'The domain already has a provider binding.',
     'errorNoProviderZone' => 'The provider has no zone for this domain to import.',
+    'errorImportUnreadable' => 'The Plesk zone has a record the extension cannot read (%%record%%: %%reason%%). Change or remove it in Plesk before importing.',
     'errorConnectionNoAccount' => 'The connection has no Cloudflare account selected.',
     'errorBindingNotFound' => 'The binding was not found.',
     'errorConfigureDomains' => 'The current account cannot configure domains.',

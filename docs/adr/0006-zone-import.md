@@ -31,6 +31,9 @@ at activation.
   record, so Plesk's zone stays valid in between. A record the utility
   cannot find for removal is removed by ID through Plesk's record API.
   (Amended 2026-11-22.)
+- The import does not start while the Plesk zone has a record the extension
+  cannot read: such a record can neither be compared nor removed.
+  (Decided 2026-11-22.)
 - TTLs are preserved per record.
 - Every host name keeps the proxy state it has at the provider; the states are
   stored with the binding (ADR 0003). The proxy setting chosen for the import
