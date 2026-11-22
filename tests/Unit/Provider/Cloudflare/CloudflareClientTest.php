@@ -12,8 +12,10 @@ use PHPUnit\Framework\TestCase;
 use PleskExt\DnsProviders\Domain\ARecord;
 use PleskExt\DnsProviders\Domain\CnameRecord;
 use PleskExt\DnsProviders\Domain\DomainName;
+use PleskExt\DnsProviders\Domain\DsRecord;
 use PleskExt\DnsProviders\Domain\IpAddress;
 use PleskExt\DnsProviders\Domain\NameserverSet;
+use PleskExt\DnsProviders\Domain\NsRecord;
 use PleskExt\DnsProviders\Domain\ProviderAccountId;
 use PleskExt\DnsProviders\Domain\ProviderZone;
 use PleskExt\DnsProviders\Domain\ProviderZoneId;
@@ -380,6 +382,56 @@ final class CloudflareClientTest extends TestCase
         );
     }
 
+    public function testRemovesADelegationsDsRecordBeforeItsNsRecord(): void
+    {
+        // Cloudflare refuses a DS record without an NS record of the same name.
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-ns', 'NS', 'deleg.example.com', 'ns1.example.net', 300),
+                    $this->dsPayload('record-ds', 'deleg.example.com'),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+            $this->response(['success' => true, 'result' => []]),
+            $this->response(['success' => true, 'result' => []]),
+        ]);
+
+        $client->applyRecords($this->zone(), RecordSet::fromRecords());
+
+        self::assertSame(
+            ['/client/v4/zones/zone-1/dns_records/record-ds', '/client/v4/zones/zone-1/dns_records/record-ns'],
+            array_map(static fn (RequestInterface $request): string => $request->getUri()->getPath(), array_slice($this->requests, 1)),
+        );
+    }
+
+    public function testCreatesADelegationsNsRecordBeforeItsDsRecord(): void
+    {
+        $client = $this->client([
+            $this->response(['success' => true, 'result' => [], 'result_info' => ['total_pages' => 1]]),
+            $this->response(['success' => true, 'result' => []]),
+            $this->response(['success' => true, 'result' => []]),
+        ]);
+
+        $client->applyRecords($this->zone(), RecordSet::fromRecords(
+            new DsRecord(RecordName::fromString('deleg.example.com'), Ttl::auto(), 12345, 13, 2, str_repeat('0F', 32)),
+            new NsRecord(RecordName::fromString('deleg.example.com'), Ttl::auto(), DomainName::fromString('ns1.example.net')),
+        ));
+
+        self::assertSame(
+            ['NS', 'DS'],
+            array_map(
+                static function (RequestInterface $request): mixed {
+                    $body = json_decode((string) $request->getBody(), true, 512, JSON_THROW_ON_ERROR);
+
+                    return is_array($body) ? ($body['type'] ?? null) : null;
+                },
+                array_slice($this->requests, 1),
+            ),
+        );
+    }
+
     public function testLeavesAProxiedRecordWithAPanelTtlAlone(): void
     {
         // Cloudflare stores every proxied record with the automatic TTL.
@@ -499,6 +551,22 @@ final class CloudflareClientTest extends TestCase
             'name' => $name,
             'content' => $content,
             'ttl' => $ttl,
+            'proxied' => false,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function dsPayload(string $id, string $name): array
+    {
+        return [
+            'id' => $id,
+            'type' => 'DS',
+            'name' => $name,
+            'content' => '12345 13 2 ' . str_repeat('0F', 32),
+            'data' => ['key_tag' => 12345, 'algorithm' => 13, 'digest_type' => 2, 'digest' => str_repeat('0F', 32)],
+            'ttl' => 300,
             'proxied' => false,
         ];
     }

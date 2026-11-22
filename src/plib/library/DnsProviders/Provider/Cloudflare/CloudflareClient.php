@@ -348,14 +348,21 @@ final class CloudflareClient implements ProviderClient
 
         // Deletes go first: a host that changes between A/AAAA and CNAME
         // must be free before the new type is created (Cloudflare 81053).
-        foreach ($obsolete as $records) {
-            foreach ($records as $raw) {
-                try {
-                    $this->deleteRecord($zone, $raw->id);
-                    $deleted++;
-                } catch (ProviderException $exception) {
-                    $this->recordFailure($exception, $raw->record, $failures);
-                }
+        // A DS record needs the NS record of its name, so DS records are
+        // deleted before and created after the other records.
+        $deletions = array_merge(...array_values($obsolete));
+        $isDs = static fn (CloudflareDnsRecord $raw): bool => $raw->record->type() === RecordType::DS;
+        $deletions = [
+            ...array_filter($deletions, $isDs),
+            ...array_filter($deletions, static fn (CloudflareDnsRecord $raw): bool => !$isDs($raw)),
+        ];
+
+        foreach ($deletions as $raw) {
+            try {
+                $this->deleteRecord($zone, $raw->id);
+                $deleted++;
+            } catch (ProviderException $exception) {
+                $this->recordFailure($exception, $raw->record, $failures);
             }
         }
 
@@ -367,6 +374,11 @@ final class CloudflareClient implements ProviderClient
                 $this->recordFailure($exception, $record, $failures);
             }
         }
+
+        $creates = [
+            ...array_filter($creates, static fn (Record $record): bool => $record->type() !== RecordType::DS),
+            ...array_filter($creates, static fn (Record $record): bool => $record->type() === RecordType::DS),
+        ];
 
         foreach ($creates as $record) {
             try {
