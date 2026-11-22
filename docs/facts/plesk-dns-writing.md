@@ -46,6 +46,9 @@ Observed details:
   there. Deleting it by ID with `pm_Dns_Record::remove()` works and triggers
   the backend like the CLI. The writer tries the CLI first and falls back to
   the record API only for TXT records.
+- A null MX is written as `-mx '' -mailexchanger . -priority 0`. Plesk
+  refuses it while other MX records exist ("Cannot setup NULL MX record while
+  another MX records present").
 - Plesk creates A/AAAA glue records for its own apex nameservers. They cannot
   be deleted while the apex NS records point at them ("Inconsistent zone").
   The import and the reconciliation therefore ignore address records whose

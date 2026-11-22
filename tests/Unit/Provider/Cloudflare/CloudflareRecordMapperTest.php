@@ -120,6 +120,25 @@ final class CloudflareRecordMapperTest extends TestCase
         self::assertSame(300, $mapped->ttl->seconds);
     }
 
+    public function testNullMxRoundTrips(): void
+    {
+        // As the Cloudflare dashboard stores the null MX of a parked domain.
+        $mapped = $this->mapper->toDomain([
+            'id' => 'record-id',
+            'type' => 'MX',
+            'name' => 'example.com',
+            'content' => '.',
+            'priority' => 0,
+            'ttl' => 1,
+            'proxied' => false,
+        ]);
+
+        self::assertInstanceOf(MxRecord::class, $mapped);
+        self::assertTrue($mapped->exchange->isRoot());
+        self::assertSame('.', $this->mapper->toPayload($mapped)['content']);
+        self::assertSame(0, $this->mapper->toPayload($mapped)['priority']);
+    }
+
     public function testUnsupportedTypeIsRejected(): void
     {
         $this->expectException(\InvalidArgumentException::class);

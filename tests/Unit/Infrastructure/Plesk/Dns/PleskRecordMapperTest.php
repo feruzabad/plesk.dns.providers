@@ -140,6 +140,16 @@ final class PleskRecordMapperTest extends TestCase
         ], $proxied);
     }
 
+    public function testMapsANullMx(): void
+    {
+        // Plesk stores the null MX of a domain without mail as exchange ".".
+        $record = $this->mapper->toDomain($this->payload('example.com.', 'MX', '.', '0'));
+
+        self::assertInstanceOf(MxRecord::class, $record);
+        self::assertSame(0, $record->priority);
+        self::assertTrue($record->exchange->isRoot());
+    }
+
     public function testAZoneReportsARecordItCannotReadButNotPlesksOwnEntries(): void
     {
         $record = static fn (string $host, string $type, string $value, string $opt = ''): array => [

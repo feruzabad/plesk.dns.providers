@@ -48,6 +48,7 @@ Plesk record types are taken from the Plesk 18.0.82 `dns_recs` schema.
   content exceeds the allowed length of 4096 wire format bytes": 4080
   one-byte characters (16 strings with a length byte each). The extension's
   record model used to cap TXT values at 2048 characters.
+- A null MX (`MX 0 .`, RFC 7505) is accepted and returned with content `.`.
 - Proxying is chosen per host name (ADR 0003). Validated live: switching one
   host name on updated exactly that record, Cloudflare answered with its proxy
   addresses for it and with the origin for every other name; switching it off

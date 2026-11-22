@@ -16,7 +16,11 @@ final class MxRecord extends Record
         ?RecordOptions $options = null,
     ) {
         Assertion::range($priority, 0, 65535);
-        Assertion::false($exchange->isRoot(), 'An MX exchange cannot be the root.');
+        // RFC 7505: "MX 0 ." says that the domain accepts no mail.
+        Assertion::true(
+            !$exchange->isRoot() || $priority === 0,
+            'An MX exchange can only be the root in a null MX with priority 0.',
+        );
 
         parent::__construct($name, $ttl, $options);
     }

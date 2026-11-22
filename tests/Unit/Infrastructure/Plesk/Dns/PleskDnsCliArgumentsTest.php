@@ -74,6 +74,12 @@ final class PleskDnsCliArgumentsTest extends TestCase
             new MxRecord($name('example.com'), $ttl, 20, $host('mx1.example.net')),
             ['-mx', '', '-mailexchanger', 'mx1.example.net', '-priority', '20'],
         ];
+        // Plesk 18.0.82 understood "-mailexchanger ." as a null MX (it refuses
+        // one while other MX records exist).
+        yield 'null MX' => [
+            new MxRecord($name('example.com'), $ttl, 0, $host('.')),
+            ['-mx', '', '-mailexchanger', '.', '-priority', '0'],
+        ];
         yield 'TXT' => [
             new TxtRecord($name('_dmarc.example.com'), $ttl, 'v=DMARC1; p=none'),
             ['-txt', 'v=DMARC1; p=none', '-domain', '_dmarc'],
