@@ -150,6 +150,14 @@ Observed on Plesk 18.0.82.2:
   the page translates it. Provider and Plesk errors are already text and are
   shown as they are. Notes stored on a binding or a sync run keep an `i18n:`
   prefix and are translated when the page is rendered.
+- Plesk submits a `pm_Form_Simple` in the background and reads `status`,
+  `statusMessages`, and `formMessages` from the JSON answer. An action that
+  answers with a redirect can add its message with `pm_View_Status`; it is
+  shown on the next page. An action that stays on the form must answer
+  `{"status": "error", "statusMessages": [{"status": "error", "content": …}]}`;
+  the content is HTML, so it is escaped. A message added with
+  `pm_View_Status` there appears only on the next page the user opens, which
+  is how failed connections and binds went unreported until 2026-11-22.
 - The proxy choices are a Plesk list table (`div.list` + `table`) inside a
   `pm_Form_Simple` note element. A note element renders its value as HTML
   unchanged. The switch is the Plesk UI Library's `pul-switch` markup:

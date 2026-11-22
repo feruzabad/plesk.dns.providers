@@ -170,7 +170,7 @@ final class IndexController extends pm_Controller_Action
                 pm_View_Status::addInfo(self::lmsg('connectionSaved', ['label' => $connection->label]));
                 $this->json(['redirect' => $this->actionUrl('connections')]);
             } catch (Throwable $exception) {
-                pm_View_Status::addError($this->userMessage($exception));
+                $this->formError($this->userMessage($exception));
             }
         }
 
@@ -228,7 +228,7 @@ final class IndexController extends pm_Controller_Action
 
                     $this->json(['redirect' => pm_Context::getBaseUrl()]);
                 } catch (Throwable $exception) {
-                    pm_View_Status::addError($this->userMessage($exception));
+                    $this->formError($this->userMessage($exception));
                 }
             }
         }
@@ -1337,6 +1337,19 @@ final class IndexController extends pm_Controller_Action
         $value = $form->getValue($name);
 
         return $value === '1' || $value === 1 || $value === true;
+    }
+
+    /**
+     * Shows a failure on the form that was submitted. The panel submits
+     * forms in the background, so a message added with pm_View_Status would
+     * appear only on the next page.
+     */
+    private function formError(string $message): void
+    {
+        $this->json([
+            'status' => 'error',
+            'statusMessages' => [['status' => 'error', 'content' => $this->escape($message)]],
+        ]);
     }
 
     /**
