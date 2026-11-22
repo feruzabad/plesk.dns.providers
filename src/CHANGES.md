@@ -1,5 +1,10 @@
 # Unreleased
 
+* Ask before binding a domain to a zone that already exists at the provider
+  when the first synchronization would delete or change records there. The
+  form names the number of records and links to the import, which keeps
+  them. A domain created with a provider choice is not bound to such a zone;
+  its setup fails with the reason, and the domain stays on Plesk DNS.
 * Report a Plesk record the extension cannot read as a synchronization
   failure, naming the record, and keep the provider's records of that name
   and type. Such a record used to be left out without a message, and an edit

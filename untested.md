@@ -101,6 +101,14 @@ made.
 - **Hourly activation check.** A binding whose Cloudflare zone stays pending
   should get one `retry` run per hour, not one every five minutes, while a
   binding in error is still retried every five minutes.
+- **Bind confirmation.** Binding to an existing Cloudflare zone with other
+  records should stop on the form with the number of records and an "Import
+  the zone instead" link; with "Replace the records of an existing provider
+  zone" selected it should bind and replace them. A domain created with the
+  provider choice for such a zone should show "setup failed" with the reason
+  and stay on Plesk DNS. A proxied Plesk record with an explicit TTL counts as
+  a change although the synchronization leaves it alone, so such a zone asks
+  for the confirmation once without need.
 - **Retry task during an outage.** It still tries every binding it lists, up
   to 20 per run at about 10 seconds each. Whether that is acceptable for a
   long outage with many bound zones was not measured.
