@@ -131,7 +131,7 @@ $messages = [
     // Bind
     'bindTitle' => 'Bind a domain',
     'bindUnavailable' => 'A domain can be bound when it has an active Plesk DNS zone, is not already bound, and this account owns at least one provider connection.',
-    'bindIntro' => 'Binding a domain makes its Plesk DNS zone the source of truth. Existing records are copied to the provider; later Plesk changes are synchronized automatically.',
+    'bindIntro' => 'Binding a domain makes its Plesk DNS zone the source of truth. Existing records are copied to the provider; later Plesk changes are synchronized automatically. If the zone already exists at the provider, its records that Plesk does not have are deleted there. To keep them, import the provider zone instead.',
     'fieldDomain' => 'Domain',
     'fieldConnection' => 'DNS provider connection',
     'fieldProxyDefault' => 'Proxy new host names through Cloudflare by default',
