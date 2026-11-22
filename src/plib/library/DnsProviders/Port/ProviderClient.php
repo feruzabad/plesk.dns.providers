@@ -12,6 +12,7 @@ use PleskExt\DnsProviders\Domain\ProviderId;
 use PleskExt\DnsProviders\Domain\ProviderZone;
 use PleskExt\DnsProviders\Domain\ProviderZoneCollection;
 use PleskExt\DnsProviders\Domain\RecordSet;
+use PleskExt\DnsProviders\Domain\UnsupportedRecordCollection;
 use PleskExt\DnsProviders\Domain\ZoneName;
 use PleskExt\DnsProviders\Domain\ZoneSnapshot;
 
@@ -41,7 +42,16 @@ interface ProviderClient
      * to the provider and are left alone, as are address records at the
      * given name-server host names of the panel.
      *
+     * Provider records with the type and name of an unreadable panel record
+     * are kept: the panel has a value there that is not in the desired set.
+     *
      * @param list<string> $nameserverHosts host names of the panel's own apex name servers
+     * @param UnsupportedRecordCollection|null $unreadable records of the panel zone that could not be read
      */
-    public function applyRecords(ProviderZone $zone, RecordSet $desired, array $nameserverHosts = []): ApplyResult;
+    public function applyRecords(
+        ProviderZone $zone,
+        RecordSet $desired,
+        array $nameserverHosts = [],
+        ?UnsupportedRecordCollection $unreadable = null,
+    ): ApplyResult;
 }

@@ -76,6 +76,9 @@ Observed details:
   keeps the binding.
 - The first invocation in a sequence can contain an empty stdin payload
   (`[]` or an empty string).
+- A zone's rows include Plesk's own entries that are not DNS records: type
+  `AXFR` (transfer restrictions) and `master` (the primary servers of a
+  secondary zone). The extension ignores them.
 - Records have no provider-independent ID.
 - `ttl` was `null` for records without an explicit TTL.
 - `opt` carries the MX priority, the SRV priority/weight/port tuple, the CAA

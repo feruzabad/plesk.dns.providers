@@ -7,6 +7,8 @@ namespace PleskExt\DnsProviders\Tests\Unit\Application;
 use PleskExt\DnsProviders\Domain\ProxyPolicy;
 use PleskExt\DnsProviders\Domain\Record;
 use PleskExt\DnsProviders\Domain\RecordSet;
+use PleskExt\DnsProviders\Domain\UnsupportedRecord;
+use PleskExt\DnsProviders\Domain\UnsupportedRecordCollection;
 use PleskExt\DnsProviders\Domain\Zone;
 use PleskExt\DnsProviders\Domain\ZoneName;
 use PleskExt\DnsProviders\Port\DnsZoneRepository;
@@ -31,6 +33,9 @@ final class InMemoryPanelZone implements DnsZoneRepository, DnsZoneWriter
     /** @var list<string> record names the panel refuses to add */
     public array $rejectedNames = [];
 
+    /** @var list<UnsupportedRecord> records the panel holds that cannot be read */
+    public array $unreadable = [];
+
     public function __construct(Record ...$records)
     {
         foreach ($records as $record) {
@@ -42,10 +47,14 @@ final class InMemoryPanelZone implements DnsZoneRepository, DnsZoneWriter
     {
         $proxy = ($proxy ?? new ProxyPolicy())->protecting(...$this->serviceHosts);
 
-        return new Zone($name, RecordSet::fromIterable(array_map(
-            static fn (Record $record): Record => RecordFactory::withProxy($record, $proxy->isProxied($record->name)),
-            array_values($this->records),
-        )));
+        return new Zone(
+            $name,
+            RecordSet::fromIterable(array_map(
+                static fn (Record $record): Record => RecordFactory::withProxy($record, $proxy->isProxied($record->name)),
+                array_values($this->records),
+            )),
+            new UnsupportedRecordCollection(...$this->unreadable),
+        );
     }
 
     public function add(ZoneName $zone, Record $record): void

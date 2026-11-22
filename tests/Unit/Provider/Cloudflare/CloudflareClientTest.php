@@ -22,6 +22,8 @@ use PleskExt\DnsProviders\Domain\RecordOptions;
 use PleskExt\DnsProviders\Domain\RecordSet;
 use PleskExt\DnsProviders\Domain\Secret;
 use PleskExt\DnsProviders\Domain\Ttl;
+use PleskExt\DnsProviders\Domain\UnsupportedRecord;
+use PleskExt\DnsProviders\Domain\UnsupportedRecordCollection;
 use PleskExt\DnsProviders\Domain\ZoneName;
 use PleskExt\DnsProviders\Domain\ZoneStatus;
 use PleskExt\DnsProviders\Port\Exception\AuthenticationFailed;
@@ -372,6 +374,35 @@ final class CloudflareClientTest extends TestCase
         self::assertSame(0, $result->deleted);
         self::assertSame(0, $result->created);
         self::assertTrue($result->hasFailures());
+        self::assertSame(
+            ['GET'],
+            array_map(static fn (RequestInterface $request): string => $request->getMethod(), $this->requests),
+        );
+    }
+
+    public function testKeepsLiveRecordsOfAPanelRecordThatCannotBeRead(): void
+    {
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-txt', 'TXT', '_dkim.example.com', 'v=DKIM1; p=old', 300),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+        ]);
+
+        // Plesk holds a value for this name that the extension cannot read,
+        // so the desired set has no TXT record there.
+        $unreadable = new UnsupportedRecordCollection(new UnsupportedRecord(
+            RecordName::fromString('_dkim.example.com'),
+            'TXT',
+            'The value cannot be read.',
+        ));
+
+        $result = $client->applyRecords($this->zone(), RecordSet::fromRecords(), [], $unreadable);
+
+        self::assertSame(0, $result->deleted);
         self::assertSame(
             ['GET'],
             array_map(static fn (RequestInterface $request): string => $request->getMethod(), $this->requests),

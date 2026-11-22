@@ -59,6 +59,6 @@ final class PleskDnsZoneRepository implements DnsZoneRepository
             'rr' => $records,
         ], $proxy);
 
-        return new Zone($payload->name, $payload->records);
+        return new Zone($payload->name, $payload->records, $payload->unsupported);
     }
 }

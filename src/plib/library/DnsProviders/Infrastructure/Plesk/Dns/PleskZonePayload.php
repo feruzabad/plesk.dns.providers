@@ -15,6 +15,17 @@ use PleskExt\DnsProviders\Domain\ZoneName;
 
 final readonly class PleskZonePayload
 {
+    /**
+     * Rows Plesk keeps with a zone's records that are not DNS records: the
+     * transfer restrictions (AXFR) and the primary servers of a secondary
+     * zone (master).
+     */
+    private const PANEL_ENTRIES = ['AXFR', 'MASTER', 'NONE'];
+
+    /**
+     * @param UnsupportedRecordCollection $unsupported records of the zone that
+     *                                                 cannot be represented
+     */
     public function __construct(
         public ZoneName $name,
         public string $displayName,
@@ -37,7 +48,7 @@ final readonly class PleskZonePayload
         $proxy = ($proxy ?? new ProxyPolicy())->protecting(...self::serviceHosts($rawRecords));
 
         foreach ($rawRecords as $rawRecord) {
-            if (!is_array($rawRecord)) {
+            if (!is_array($rawRecord) || in_array(strtoupper(self::recordType($rawRecord)), self::PANEL_ENTRIES, true)) {
                 continue;
             }
 
@@ -54,12 +65,9 @@ final readonly class PleskZonePayload
 
             $identity = $record->identityKey();
 
+            // Two spellings of one record (a target with and without the
+            // trailing dot, for example) are one record to the provider.
             if (array_key_exists($identity, $seen)) {
-                $unsupported[] = new UnsupportedRecord(
-                    $record->name,
-                    $record->type()->value,
-                    'Duplicate record in the Plesk zone.',
-                );
                 continue;
             }
 

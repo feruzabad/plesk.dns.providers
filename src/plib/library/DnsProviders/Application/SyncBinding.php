@@ -222,35 +222,34 @@ final readonly class SyncBinding
                 );
             }
 
-            $inPanel = $this->dnsZones->load($binding->zoneName, $this->proxyPolicy($binding))->records;
+            $panelZone = $this->dnsZones->load($binding->zoneName, $this->proxyPolicy($binding));
+            $inPanel = $panelZone->records;
             $desired = $inPanel
                 ->withoutNameserverGlue($binding->zoneName)
                 ->withoutApexNameservers($binding->zoneName);
             // Records at the names of Plesk's own name servers are not
             // synchronized, so the provider's records at those names are
-            // left alone instead of being deleted.
+            // left alone instead of being deleted. The same holds for the
+            // names of panel records that could not be read; they count as
+            // failures, so the binding shows them.
             $result = $client->applyRecords(
                 $providerZone,
                 $desired,
                 $inPanel->apexNameserverNames($binding->zoneName),
-            );
-            $status = $providerZone->isActive() ? BindingStatus::Active : BindingStatus::Pending;
-            $lastError = null;
-
-            if ($result->hasFailures()) {
-                $status = BindingStatus::Error;
-
-                foreach ($result->failures as $failure) {
-                    $lastError = $failure->reason;
-                    break;
-                }
-            }
+                $panelZone->unreadable,
+            )->withUnreadable($panelZone->unreadable);
+            $lastError = $this->failureSummary($result);
+            $status = match (true) {
+                $lastError !== null => BindingStatus::Error,
+                $providerZone->isActive() => BindingStatus::Active,
+                default => BindingStatus::Pending,
+            };
 
             return $this->saveAndRecord(
                 $binding->withStatus(
                     $status,
                     $lastError,
-                    $result->hasFailures() ? null : new DateTimeImmutable(),
+                    $lastError === null ? new DateTimeImmutable() : null,
                 ),
                 $domain,
                 $trigger,
@@ -268,6 +267,34 @@ final readonly class SyncBinding
                 $message,
             );
         }
+    }
+
+    /**
+     * The first record that was not synchronized, with its reason and the
+     * number of further failures; null when every record was.
+     */
+    private function failureSummary(ApplyResult $result): ?string
+    {
+        $messages = [];
+
+        foreach ($result->unreadable as $record) {
+            $messages[] = sprintf('%s %s: %s', $record->recordType, $record->name->value, $record->reason);
+        }
+
+        foreach ($result->failures as $failure) {
+            $messages[] = sprintf(
+                '%s %s: %s',
+                $failure->record->type()->value,
+                $failure->record->name->value,
+                $failure->reason,
+            );
+        }
+
+        return match (count($messages)) {
+            0 => null,
+            1 => $messages[0],
+            default => sprintf('%s (+%d more)', $messages[0], count($messages) - 1),
+        };
     }
 
     /**

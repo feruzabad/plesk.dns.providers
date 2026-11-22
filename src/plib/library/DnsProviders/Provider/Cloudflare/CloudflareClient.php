@@ -236,8 +236,12 @@ final class CloudflareClient implements ProviderClient
         );
     }
 
-    public function applyRecords(ProviderZone $zone, RecordSet $desired, array $nameserverHosts = []): ApplyResult
-    {
+    public function applyRecords(
+        ProviderZone $zone,
+        RecordSet $desired,
+        array $nameserverHosts = [],
+        ?UnsupportedRecordCollection $unreadable = null,
+    ): ApplyResult {
         $listing = $this->fetchListing($zone);
         $nameservers = array_fill_keys($nameserverHosts, true);
 
@@ -250,10 +254,16 @@ final class CloudflareClient implements ProviderClient
         $nameserverNames = array_keys($nameservers);
         $current = [];
         $desiredByIdentity = [];
-        // Type and name of desired records the provider would refuse. Their
-        // live counterparts are kept: deleting them would take a working
-        // record offline without being able to replace it.
+        // Type and name of desired records the provider would refuse, and of
+        // panel records that could not be read. Their live counterparts are
+        // kept: deleting them would take a working record offline without
+        // being able to replace it.
         $rejectedSlots = [];
+
+        foreach ($unreadable ?? [] as $record) {
+            $rejectedSlots[strtoupper($record->recordType) . '|' . $record->name->value] = true;
+        }
+
         $failures = [];
         $created = 0;
         $updated = 0;

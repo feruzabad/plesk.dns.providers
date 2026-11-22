@@ -140,6 +140,30 @@ final class PleskRecordMapperTest extends TestCase
         ], $proxied);
     }
 
+    public function testAZoneReportsARecordItCannotReadButNotPlesksOwnEntries(): void
+    {
+        $record = static fn (string $host, string $type, string $value, string $opt = ''): array => [
+            'host' => $host, 'displayHost' => $host, 'type' => $type, 'displayValue' => $value,
+            'opt' => $opt, 'value' => $value, 'ttl' => null,
+        ];
+        $zone = PleskZonePayload::fromArray([
+            'name' => 'example.com.',
+            'displayName' => 'example.com.',
+            'rr' => [
+                $record('www.example.com.', 'A', '192.0.2.10'),
+                $record('example.com.', 'MX', 'mail.example.com.', 'ten'),
+                $record('example.com.', 'AXFR', '192.0.2.53'),
+                $record('example.com.', 'master', '192.0.2.54'),
+                $record('example.com.', 'none', ''),
+            ],
+        ]);
+
+        self::assertCount(1, $zone->records);
+        self::assertCount(1, $zone->unsupported);
+        self::assertSame('MX', $zone->unsupported->all()[0]->recordType);
+        self::assertSame('example.com', $zone->unsupported->all()[0]->name->value);
+    }
+
     public function testRejectsMalformedMxPriority(): void
     {
         $this->expectException(InvalidArgumentException::class);

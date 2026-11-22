@@ -31,8 +31,13 @@ use PleskExt\DnsProviders\Domain\ProviderId;
 use PleskExt\DnsProviders\Domain\ProviderZone;
 use PleskExt\DnsProviders\Domain\ProviderZoneId;
 use PleskExt\DnsProviders\Domain\ProxyPolicy;
+use PleskExt\DnsProviders\Domain\RecordFailure;
+use PleskExt\DnsProviders\Domain\RecordFailureCollection;
+use PleskExt\DnsProviders\Domain\RecordName;
 use PleskExt\DnsProviders\Domain\RecordSet;
 use PleskExt\DnsProviders\Domain\Secret;
+use PleskExt\DnsProviders\Domain\UnsupportedRecord;
+use PleskExt\DnsProviders\Domain\UnsupportedRecordCollection;
 use PleskExt\DnsProviders\Domain\Zone;
 use PleskExt\DnsProviders\Domain\ZoneName;
 use PleskExt\DnsProviders\Domain\ZoneStatus;
@@ -71,6 +76,17 @@ final class SyncBindingTest extends TestCase
     /** @var Closure(): void */
     private Closure $whileApplying;
 
+    /** Records of the panel zone that cannot be read. */
+    private UnsupportedRecordCollection $unreadable;
+
+    /** What the provider was told to keep, from the last call. */
+    private ?UnsupportedRecordCollection $passedUnreadable = null;
+
+    private ApplyResult $applyResult;
+
+    /** @var list<array{string, int}> status and failure count of every recorded run */
+    private array $runs = [];
+
     protected function setUp(): void
     {
         $this->zone = ZoneName::fromString('example.com');
@@ -80,6 +96,39 @@ final class SyncBindingTest extends TestCase
         };
         $this->whileApplying = static function (): void {
         };
+        $this->unreadable = new UnsupportedRecordCollection();
+        $this->applyResult = ApplyResult::empty();
+    }
+
+    public function testReportsAPanelRecordThatCannotBeRead(): void
+    {
+        $this->unreadable = new UnsupportedRecordCollection(new UnsupportedRecord(
+            RecordName::fromString('_long.example.com'),
+            'TXT',
+            'The value is too long.',
+        ));
+
+        $this->syncBinding()->syncForZone($this->zone);
+
+        self::assertSame(BindingStatus::Error, $this->stored()->status);
+        self::assertSame('TXT _long.example.com: The value is too long.', $this->stored()->lastError);
+        self::assertSame(1, $this->passedUnreadable?->count(), 'The provider must keep the live records of that name.');
+        self::assertSame([['error', 1]], $this->runs);
+    }
+
+    public function testNamesTheRecordsTheProviderRejected(): void
+    {
+        $reason = 'TTL 30 is outside the allowed range 60..86400.';
+        $this->applyResult = new ApplyResult(0, 0, 0, 0, new RecordFailureCollection(
+            new RecordFailure(RecordFactory::a('www.example.com', '192.0.2.1', 30), $reason, false),
+            new RecordFailure(RecordFactory::a('api.example.com', '192.0.2.2', 30), $reason, false),
+        ));
+
+        $this->syncBinding()->syncForZone($this->zone);
+
+        self::assertSame(BindingStatus::Error, $this->stored()->status);
+        self::assertSame('A www.example.com: ' . $reason . ' (+1 more)', $this->stored()->lastError);
+        self::assertSame([['error', 2]], $this->runs);
     }
 
     public function testUsesTheBindingAsStoredWhenTheLockIsTaken(): void
@@ -208,11 +257,17 @@ final class SyncBindingTest extends TestCase
             ZoneStatus::Active,
             new NameserverSet(),
         ));
-        $client->method('applyRecords')->willReturnCallback(function (): ApplyResult {
+        $client->method('applyRecords')->willReturnCallback(function (
+            ProviderZone $zone,
+            RecordSet $desired,
+            array $nameserverHosts = [],
+            ?UnsupportedRecordCollection $unreadable = null,
+        ): ApplyResult {
             $this->applied++;
+            $this->passedUnreadable = $unreadable;
             ($this->whileApplying)();
 
-            return ApplyResult::empty();
+            return $this->applyResult;
         });
         $factory = self::createStub(ProviderFactory::class);
         $factory->method('providerId')->willReturn(ProviderId::fromString('cloudflare'));
@@ -236,7 +291,17 @@ final class SyncBindingTest extends TestCase
         $dnsZones->method('load')->willReturnCallback(function (ZoneName $name, ?ProxyPolicy $proxy = null): Zone {
             $this->proxyDefaults[] = $proxy !== null && $proxy->default;
 
-            return new Zone($name, RecordSet::fromRecords());
+            return new Zone($name, RecordSet::fromRecords(), $this->unreadable);
+        });
+        $syncRuns = self::createStub(SyncRunRepository::class);
+        $syncRuns->method('record')->willReturnCallback(function (
+            DomainId $domainId,
+            ?BindingId $bindingId,
+            string $trigger,
+            string $status,
+            ApplyResult $result,
+        ): void {
+            $this->runs[] = [$status, $result->failureCount()];
         });
         $lock = self::createStub(ZoneLock::class);
         $lock->method('acquire')->willReturnCallback(function (): bool {
@@ -255,7 +320,7 @@ final class SyncBindingTest extends TestCase
             $dnsZones,
             new BindingAuthorization(),
             $lock,
-            self::createStub(SyncRunRepository::class),
+            $syncRuns,
             new InMemoryRecordProxy(),
         );
     }

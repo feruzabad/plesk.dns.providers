@@ -42,7 +42,7 @@ final class PleskSyncRunRepository implements SyncRunRepository
             'updated_count' => $result->updated,
             'deleted_count' => $result->deleted,
             'unchanged_count' => $result->unchanged,
-            'failure_count' => count($result->failures),
+            'failure_count' => $result->failureCount(),
             'error' => $error,
             'started_at' => $now,
             'finished_at' => $now,

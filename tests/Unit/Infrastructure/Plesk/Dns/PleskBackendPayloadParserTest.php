@@ -133,7 +133,8 @@ JSON);
         self::assertNotNull($zone);
         self::assertSame('example.com', $zone->name->value);
         self::assertCount(7, $zone->records);
-        self::assertCount(1, $zone->unsupported);
+        // The AXFR row is Plesk's transfer restriction, not a record.
+        self::assertCount(0, $zone->unsupported);
         self::assertSame(PleskCommandType::CreatePtrs, $payload->all()[1]->type);
         self::assertNotNull($ptr);
         self::assertSame('192.0.2.10', $ptr->ipAddress);

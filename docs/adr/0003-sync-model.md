@@ -21,7 +21,14 @@ change or reject records.
   `disabled`, `deleting`, or `orphaned`.
 - Provider failures do not block the Plesk DNS operation. They are recorded on
   the binding, shown in the UI, and retried by a scheduled worker.
-- Unsupported records are reported per record, not silently dropped.
+- Unsupported records are reported per record, not silently dropped. A Plesk
+  record the extension cannot represent fails the synchronization with its
+  name and reason, and provider records of the same type and name are kept,
+  as for a record the provider refuses. Plesk's own entries in the zone
+  (transfer restrictions, primary servers of a secondary zone) are not
+  records. (Amended 2026-11-22; such a record used to be left out without a
+  message, so an edit that made a record unreadable deleted it at the
+  provider.)
 - Deletion of the provider zone on domain removal is configurable; the default
   is to keep the zone.
 - Unbinding keeps the provider zone. The account that manages the binding can
