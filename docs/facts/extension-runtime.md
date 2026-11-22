@@ -431,6 +431,23 @@ A non-zero backend exit is logged by Plesk, but the local DNS change is still
 committed. Provider synchronization can therefore be recorded as a retryable
 state without blocking Plesk's local DNS operations.
 
+Since 2026-11-22 a provider that does not answer is noted as unreachable, and
+DNS changes in the following five minutes do not wait for it (ADR 0003). The
+outage is kept in the extension's settings (`pm_Settings`, key
+`provider_unreachable_<provider>`), not in a table, so it needs no schema
+change. A request counts as unreachable when Guzzle reports it with PSR-18's
+`NetworkExceptionInterface`, that is without any response (read in the Guzzle
+sources, 2026-11-22):
+
+- Guzzle 7.16.1 throws `ConnectException` for a failed DNS lookup,
+  connection, or TLS handshake, an empty reply, and every timeout.
+- Guzzle 8.3.1, the locked version, throws `ConnectException` for a failed DNS
+  lookup, connection, proxy, or TLS handshake, including certificate errors;
+  `ConnectTimeoutException` or `NetworkTimeoutException` for a timeout before
+  the response headers; and `NetworkException` for send and receive errors
+  and an empty reply. A timeout after the headers is a
+  `ResponseTimeoutException`, which is not a network exception.
+
 A backend payload command that cannot be read (an unknown command type or an
 invalid zone name) is skipped and logged; the other zones of the payload are
 handled. Before 2026-11-22 one such command dropped the whole payload.

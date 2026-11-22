@@ -54,6 +54,7 @@ $messages = [
     // Stored binding notes
     'noteSyncPaused' => 'A DNS change is waiting to be synchronized: the extension was disabled.',
     'noteSyncRunning' => 'Another synchronization of this zone was running. This change is synchronized after it.',
+    'noteProviderUnreachable' => 'A DNS change is waiting to be synchronized: the provider could not be reached a few minutes ago. The scheduled retry sends the change when the provider answers again.',
     'noteDnsDisabled' => 'The Plesk DNS zone is disabled.',
     'noteProviderZoneMissing' => 'The provider zone was not found, or the API token of the connection can no longer access it.',
     'noteOrphaned' => 'The domain is no longer hosted by the connection owner.',

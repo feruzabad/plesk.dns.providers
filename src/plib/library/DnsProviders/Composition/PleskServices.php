@@ -35,6 +35,7 @@ use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskDnsZoneRepository
 use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskDnsZoneWriter;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskDomainRepository;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskPendingBindingRepository;
+use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskProviderOutageRepository;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskRecordProxyRepository;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskSyncRunRepository;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskZoneLock;
@@ -192,6 +193,7 @@ final class PleskServices
             new PleskZoneLock(self::db()),
             self::syncRuns(),
             self::recordProxy(),
+            new PleskProviderOutageRepository(),
         );
     }
 

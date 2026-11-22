@@ -21,6 +21,13 @@ change or reject records.
   `disabled`, `deleting`, or `orphaned`.
 - Provider failures do not block the Plesk DNS operation. They are recorded on
   the binding, shown in the UI, and retried by a scheduled worker.
+- Plesk waits for the backend, so a provider that does not answer at all (no
+  connection, or no response in time) is noted as unreachable. For five
+  minutes after that, DNS changes from Plesk are not sent to it: the binding
+  waits with a note and the retry task synchronizes it. Manual
+  synchronizations and the retry task still try the provider; the first
+  answer ends the outage. (Amended 2026-11-22; every DNS change used to wait
+  for the 10-second connect timeout.)
 - The retry task synchronizes bindings in error and bindings with a waiting
   change every five minutes. A binding that synchronized successfully but
   whose provider zone is not active yet (name servers not delegated) is

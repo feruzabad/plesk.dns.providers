@@ -8,6 +8,7 @@ use PleskExt\DnsProviders\Composition\PleskServices;
 use PleskExt\DnsProviders\Extension;
 use PleskExt\DnsProviders\Infrastructure\Plesk\DatabaseSchema;
 use PleskExt\DnsProviders\Infrastructure\Plesk\DnsBackendRegistration;
+use PleskExt\DnsProviders\Infrastructure\Plesk\Repository\PleskProviderOutageRepository;
 
 try {
     pm_Context::init(Extension::ID);
@@ -23,6 +24,8 @@ try {
 
         pm_Settings::set('retry_task_id', '');
     }
+
+    pm_Settings::clean(PleskProviderOutageRepository::SETTING_PREFIX);
 } catch (Throwable) {
     // Continue with DNS backend cleanup.
 }

@@ -14,6 +14,7 @@ use PleskExt\DnsProviders\Domain\BindingStatus;
 use PleskExt\DnsProviders\Domain\DomainBinding;
 use PleskExt\DnsProviders\Domain\DomainId;
 use PleskExt\DnsProviders\Domain\PleskDomain;
+use PleskExt\DnsProviders\Domain\ProviderId;
 use PleskExt\DnsProviders\Domain\ProviderZone;
 use PleskExt\DnsProviders\Domain\ProxyPolicy;
 use PleskExt\DnsProviders\Domain\ZoneName;
@@ -24,6 +25,8 @@ use PleskExt\DnsProviders\Port\CredentialVault;
 use PleskExt\DnsProviders\Port\DnsZoneRepository;
 use PleskExt\DnsProviders\Port\DomainRepository;
 use PleskExt\DnsProviders\Port\Exception\ProviderException;
+use PleskExt\DnsProviders\Port\Exception\ProviderUnreachable;
+use PleskExt\DnsProviders\Port\ProviderOutageRepository;
 use PleskExt\DnsProviders\Port\RecordProxyRepository;
 use PleskExt\DnsProviders\Port\SyncRunRepository;
 use PleskExt\DnsProviders\Port\ZoneLock;
@@ -34,6 +37,15 @@ final readonly class SyncBinding
     private const NOTE_DNS_DISABLED = UserError::STORED_PREFIX . 'noteDnsDisabled';
     private const NOTE_PROVIDER_ZONE_MISSING = UserError::STORED_PREFIX . 'noteProviderZoneMissing';
     private const NOTE_ORPHANED = UserError::STORED_PREFIX . 'noteOrphaned';
+    private const NOTE_PROVIDER_UNREACHABLE = UserError::STORED_PREFIX . 'noteProviderUnreachable';
+
+    /**
+     * How long DNS changes from Plesk are not sent to a provider that did not
+     * answer. Plesk waits for every change, and the provider's timeout would
+     * hold each one. The retry task, which runs every five minutes, still
+     * tries the provider and ends the outage when it answers.
+     */
+    private const OUTAGE_WINDOW = '5 minutes';
 
     /**
      * Rounds one call runs at most while changes keep arriving. A request
@@ -53,6 +65,7 @@ final readonly class SyncBinding
         private ZoneLock $lock,
         private SyncRunRepository $syncRuns,
         private RecordProxyRepository $recordProxy,
+        private ProviderOutageRepository $outages,
     ) {
     }
 
@@ -81,6 +94,10 @@ final readonly class SyncBinding
         return $this->sync($binding, $domain, $trigger);
     }
 
+    /**
+     * The trigger `backend` is a DNS change Plesk waits for; it is not sent
+     * to a provider that just could not be reached.
+     */
     public function syncForZone(ZoneName $zoneName, string $trigger = 'backend'): ?DomainBinding
     {
         $binding = $this->bindings->findByZoneName($zoneName);
@@ -108,6 +125,10 @@ final readonly class SyncBinding
 
         if (!$this->authorization->isValidBinding($connection, $domain->ownerClientId, $this->clients->load())) {
             return $this->markOrphaned($binding);
+        }
+
+        if ($trigger === 'backend' && $this->isUnreachable($connection->providerId)) {
+            return $this->leaveToRetry($binding, $domain, $trigger);
         }
 
         return $this->sync($binding, $domain, $trigger);
@@ -209,6 +230,7 @@ final readonly class SyncBinding
             $factory = $this->providers->get($connection->providerId);
             $client = $factory->create($connection, $this->credentials->reveal($connection->id));
             $providerZone = $client->findZone($binding->zoneName, $connection->externalAccountId);
+            $this->outages->clear($connection->providerId);
 
             if ($providerZone === null) {
                 $message = self::NOTE_PROVIDER_ZONE_MISSING;
@@ -257,6 +279,10 @@ final readonly class SyncBinding
                 $lastError,
             );
         } catch (ProviderException|InvalidArgumentException $exception) {
+            if ($exception instanceof ProviderUnreachable) {
+                $this->outages->record($connection->providerId, new DateTimeImmutable());
+            }
+
             $message = $exception instanceof UserError ? $exception->storedMessage() : $exception->getMessage();
 
             return $this->saveAndRecord(
@@ -267,6 +293,28 @@ final readonly class SyncBinding
                 $message,
             );
         }
+    }
+
+    private function isUnreachable(ProviderId $providerId): bool
+    {
+        $last = $this->outages->lastRecorded($providerId);
+
+        return $last !== null && $last > new DateTimeImmutable('-' . self::OUTAGE_WINDOW);
+    }
+
+    /**
+     * Leaves a change to the retry task without asking the provider. A
+     * synchronization of the zone that is running meanwhile writes its own
+     * status, so it is also asked to run once more.
+     */
+    private function leaveToRetry(DomainBinding $binding, PleskDomain $domain, string $trigger): DomainBinding
+    {
+        $message = self::NOTE_PROVIDER_UNREACHABLE;
+        $this->bindings->requestResync($binding);
+        $waiting = $this->saveStatus($binding->withStatus(BindingStatus::Pending, $message));
+        $this->syncRuns->record($domain->id, $waiting->id, $trigger, 'queued', ApplyResult::empty(), $message);
+
+        return $waiting;
     }
 
     /**

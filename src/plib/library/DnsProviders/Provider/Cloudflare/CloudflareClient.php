@@ -34,10 +34,12 @@ use PleskExt\DnsProviders\Port\Exception\AccessDenied;
 use PleskExt\DnsProviders\Port\Exception\AuthenticationFailed;
 use PleskExt\DnsProviders\Port\Exception\ProviderException;
 use PleskExt\DnsProviders\Port\Exception\ProviderUnavailable;
+use PleskExt\DnsProviders\Port\Exception\ProviderUnreachable;
 use PleskExt\DnsProviders\Port\Exception\ProviderValidationFailed;
 use PleskExt\DnsProviders\Port\Exception\RateLimited;
 use PleskExt\DnsProviders\Port\Exception\ResourceNotFound;
 use PleskExt\DnsProviders\Port\ProviderClient;
+use Psr\Http\Client\NetworkExceptionInterface;
 
 final class CloudflareClient implements ProviderClient
 {
@@ -546,6 +548,9 @@ final class CloudflareClient implements ProviderClient
 
         try {
             $response = $this->http->request($method, $path, $options);
+        } catch (NetworkExceptionInterface $exception) {
+            // No response at all: the connection failed or timed out.
+            throw new ProviderUnreachable('Cloudflare could not be reached: ' . $exception->getMessage(), true, $exception);
         } catch (GuzzleException $exception) {
             throw new ProviderUnavailable('Cloudflare request failed: ' . $exception->getMessage(), true, $exception);
         }

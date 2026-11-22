@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace PleskExt\DnsProviders\Tests\Unit\Provider\Cloudflare;
 
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use PleskExt\DnsProviders\Domain\ARecord;
@@ -29,9 +32,12 @@ use PleskExt\DnsProviders\Domain\UnsupportedRecordCollection;
 use PleskExt\DnsProviders\Domain\ZoneName;
 use PleskExt\DnsProviders\Domain\ZoneStatus;
 use PleskExt\DnsProviders\Port\Exception\AuthenticationFailed;
+use PleskExt\DnsProviders\Port\Exception\ProviderUnavailable;
+use PleskExt\DnsProviders\Port\Exception\ProviderUnreachable;
 use PleskExt\DnsProviders\Port\Exception\RateLimited;
 use PleskExt\DnsProviders\Provider\Cloudflare\CloudflareClient;
 use Psr\Http\Message\RequestInterface;
+use Throwable;
 
 final class CloudflareClientTest extends TestCase
 {
@@ -114,6 +120,35 @@ final class CloudflareClientTest extends TestCase
             self::fail('Expected a rate-limit exception.');
         } catch (RateLimited $exception) {
             self::assertSame(30, $exception->retryAfterSeconds);
+        }
+    }
+
+    public function testReportsAProviderThatDidNotAnswerAsUnreachable(): void
+    {
+        $client = $this->client([
+            new ConnectException(
+                'cURL error 28: Connection timed out after 10001 milliseconds',
+                new Request('GET', 'https://api.cloudflare.com/client/v4/zones'),
+            ),
+        ]);
+
+        $this->expectException(ProviderUnreachable::class);
+
+        $client->findZone(ZoneName::fromString('example.com'));
+    }
+
+    public function testReportsAnyOtherFailedRequestAsUnavailableOnly(): void
+    {
+        $client = $this->client([
+            new RequestException('The request was refused.', new Request('GET', 'https://api.cloudflare.com/client/v4/zones')),
+        ]);
+
+        try {
+            $client->findZone(ZoneName::fromString('example.com'));
+            self::fail('Expected a provider exception.');
+        } catch (ProviderUnavailable $exception) {
+            self::assertNotInstanceOf(ProviderUnreachable::class, $exception);
+            self::assertTrue($exception->retryable);
         }
     }
 
@@ -492,7 +527,7 @@ final class CloudflareClientTest extends TestCase
     }
 
     /**
-     * @param list<Response> $responses
+     * @param list<Response|Throwable> $responses
      */
     private function client(array $responses, string $token = 'test-token', ?string $accountId = 'account-1'): CloudflareClient
     {

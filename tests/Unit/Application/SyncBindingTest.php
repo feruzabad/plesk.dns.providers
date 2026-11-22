@@ -48,6 +48,9 @@ use PleskExt\DnsProviders\Port\ConnectionRepository;
 use PleskExt\DnsProviders\Port\CredentialVault;
 use PleskExt\DnsProviders\Port\DnsZoneRepository;
 use PleskExt\DnsProviders\Port\DomainRepository;
+use PleskExt\DnsProviders\Port\Exception\ProviderException;
+use PleskExt\DnsProviders\Port\Exception\ProviderUnavailable;
+use PleskExt\DnsProviders\Port\Exception\ProviderUnreachable;
 use PleskExt\DnsProviders\Port\ProviderClient;
 use PleskExt\DnsProviders\Port\ProviderFactory;
 use PleskExt\DnsProviders\Port\SyncRunRepository;
@@ -89,6 +92,14 @@ final class SyncBindingTest extends TestCase
     /** @var list<array{string, int}> status and failure count of every recorded run */
     private array $runs = [];
 
+    private InMemoryProviderOutages $outages;
+
+    /** How often the provider was asked for the zone. */
+    private int $lookups = 0;
+
+    /** What the provider throws instead of answering. */
+    private ?ProviderException $providerFailure = null;
+
     protected function setUp(): void
     {
         $this->zone = ZoneName::fromString('example.com');
@@ -100,6 +111,7 @@ final class SyncBindingTest extends TestCase
         };
         $this->unreadable = new UnsupportedRecordCollection();
         $this->applyResult = ApplyResult::empty();
+        $this->outages = new InMemoryProviderOutages();
     }
 
     public function testReportsAPanelRecordThatCannotBeRead(): void
@@ -283,6 +295,60 @@ final class SyncBindingTest extends TestCase
         self::assertSame(1, $this->applied);
     }
 
+    public function testNotesThatTheProviderCouldNotBeReached(): void
+    {
+        $this->providerFailure = new ProviderUnreachable('Cloudflare could not be reached: cURL error 28: Connection timed out.', true);
+
+        $this->syncBinding()->syncForZone($this->zone);
+
+        self::assertSame(BindingStatus::Error, $this->stored()->status);
+        self::assertNotNull($this->outages->lastRecorded($this->cloudflare()));
+    }
+
+    public function testAnErrorAnswerOfTheProviderIsNoOutage(): void
+    {
+        $this->providerFailure = new ProviderUnavailable('Cloudflare returned an error.', true);
+
+        $this->syncBinding()->syncForZone($this->zone);
+
+        self::assertSame(BindingStatus::Error, $this->stored()->status);
+        self::assertNull($this->outages->lastRecorded($this->cloudflare()));
+    }
+
+    public function testLeavesAPanelChangeToTheRetryWhileTheProviderIsUnreachable(): void
+    {
+        $this->outages->record($this->cloudflare(), new DateTimeImmutable('-1 minute'));
+
+        $this->syncBinding()->syncForZone($this->zone);
+
+        self::assertSame(0, $this->lookups, 'The change must not wait for the provider again.');
+        self::assertSame(BindingStatus::Pending, $this->stored()->status);
+        self::assertSame(UserError::STORED_PREFIX . 'noteProviderUnreachable', $this->stored()->lastError);
+        self::assertSame([1 => true], $this->bindings->resyncRequested, 'A running synchronization must not hide the change.');
+        self::assertSame([['queued', 0]], $this->runs);
+    }
+
+    public function testTriesTheProviderAgainAfterFiveMinutes(): void
+    {
+        $this->outages->record($this->cloudflare(), new DateTimeImmutable('-6 minutes'));
+
+        $this->syncBinding()->syncForZone($this->zone);
+
+        self::assertSame(1, $this->applied);
+        self::assertNull($this->outages->lastRecorded($this->cloudflare()), 'The provider answered.');
+    }
+
+    public function testTheRetryTaskTriesTheProviderDuringAnOutage(): void
+    {
+        $this->outages->record($this->cloudflare(), new DateTimeImmutable('-1 minute'));
+
+        (new SyncRetry($this->bindings, $this->syncBinding()))->run();
+
+        self::assertSame(1, $this->applied);
+        self::assertSame(BindingStatus::Active, $this->stored()->status);
+        self::assertNull($this->outages->lastRecorded($this->cloudflare()));
+    }
+
     private function syncBinding(): SyncBinding
     {
         $hierarchy = new ClientHierarchy(new ClientNode(ClientId::fromInt(self::ADMIN), ClientType::Admin, null));
@@ -303,13 +369,21 @@ final class SyncBindingTest extends TestCase
         );
 
         $client = self::createStub(ProviderClient::class);
-        $client->method('findZone')->willReturn(new ProviderZone(
-            ProviderZoneId::fromString('zone-1'),
-            $this->zone,
-            ProviderAccountId::fromString('account-1'),
-            ZoneStatus::Active,
-            new NameserverSet(),
-        ));
+        $client->method('findZone')->willReturnCallback(function (): ProviderZone {
+            $this->lookups++;
+
+            if ($this->providerFailure !== null) {
+                throw $this->providerFailure;
+            }
+
+            return new ProviderZone(
+                ProviderZoneId::fromString('zone-1'),
+                $this->zone,
+                ProviderAccountId::fromString('account-1'),
+                ZoneStatus::Active,
+                new NameserverSet(),
+            );
+        });
         $client->method('applyRecords')->willReturnCallback(function (
             ProviderZone $zone,
             RecordSet $desired,
@@ -375,6 +449,7 @@ final class SyncBindingTest extends TestCase
             $lock,
             $syncRuns,
             new InMemoryRecordProxy(),
+            $this->outages,
         );
     }
 
@@ -403,6 +478,11 @@ final class SyncBindingTest extends TestCase
             'earlier failure',
             null,
         );
+    }
+
+    private function cloudflare(): ProviderId
+    {
+        return ProviderId::fromString('cloudflare');
     }
 
     private function connectionId(): ConnectionId

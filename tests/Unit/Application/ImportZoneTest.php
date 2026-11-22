@@ -455,6 +455,7 @@ final class ImportZoneTest extends TestCase
                 $lock,
                 self::createStub(SyncRunRepository::class),
                 $this->recordProxy,
+                new InMemoryProviderOutages(),
             ),
             $this->recordProxy,
         );
