@@ -439,8 +439,17 @@ resynchronization, and return. The retry task synchronized both cases once
 the cause was gone.
 
 Since 2026-11-22 a provider that does not answer is noted as unreachable, and
-DNS changes in the following five minutes do not wait for it (ADR 0003). The
-outage is kept in the extension's settings (`pm_Settings`, key
+DNS changes in the following five minutes do not wait for it (ADR 0003).
+Observed on 2026-11-22 with `api.cloudflare.com` blackholed in `/etc/hosts`
+(`192.0.2.1` and `100::1`): the first change took 11.1 seconds and noted the
+outage, the next one 1.0 second and was queued, and the retry task
+synchronized both once the address was restored. The test server's
+`/etc/hosts` has no newline at its end, so a test line must start with one;
+otherwise it extends the panel's own host entry, and the API name points at
+the server itself (cURL 60, a certificate for another name, which also counts
+as unreachable).
+
+The outage is kept in the extension's settings (`pm_Settings`, key
 `provider_unreachable_<provider>`), not in a table, so it needs no schema
 change. A request counts as unreachable when Guzzle reports it with PSR-18's
 `NetworkExceptionInterface`, that is without any response (read in the Guzzle

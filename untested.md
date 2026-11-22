@@ -85,30 +85,19 @@ entry here.
 - **A customer and its reseller's import task.** Whether a customer can see an
   import task started by its reseller (the task has no domain context).
 
-## Fixes of 2026-11-22 not validated live
+## Open parts of the fixes of 2026-11-22
 
-Unit-tested only. The test server could not be reached by SSH when they were
-made.
+The outage window, the hourly activation check, and the bind confirmation
+were validated live on 2026-11-22 (see `docs/facts/spike-results.md`). Still
+open:
 
-- **Outage window.** With `api.cloudflare.com` unreachable on the test server
-  (for example a blackholed address in `/etc/hosts`), the first DNS change of
-  a bound domain should take about 11 seconds and note the outage; further
-  changes within five minutes should return at once with a `queued` run and
-  the binding waiting with the "provider could not be reached" note. After the
-  address is restored, `sync-retry.php` should synchronize them and clear the
-  `provider_unreachable_cloudflare` setting. Also check that the setting is
-  gone after an uninstall.
-- **Hourly activation check.** A binding whose Cloudflare zone stays pending
-  should get one `retry` run per hour, not one every five minutes, while a
-  binding in error is still retried every five minutes.
-- **Bind confirmation.** Binding to an existing Cloudflare zone with other
-  records should stop on the form with the number of records and an "Import
-  the zone instead" link; with "Replace the records of an existing provider
-  zone" selected it should bind and replace them. A domain created with the
-  provider choice for such a zone should show "setup failed" with the reason
-  and stay on Plesk DNS. A proxied Plesk record with an explicit TTL counts as
-  a change although the synchronization leaves it alone, so such a zone asks
-  for the confirmation once without need.
+- **Creation-time choice through the Add Domain form.** The refusal of a
+  provider zone with other records was checked with a stored choice and a DNS
+  change, not with Plesk's form, which needs a second registrable domain.
+- **Proxied records with a TTL in the bind check.** A proxied Plesk record
+  with an explicit TTL counts as a change although the synchronization leaves
+  it alone, so such a zone asks for the confirmation once without need. Not
+  reproduced live.
 - **Retry task during an outage.** It still tries every binding it lists, up
   to 20 per run at about 10 seconds each. Whether that is acceptable for a
   long outage with many bound zones was not measured.
