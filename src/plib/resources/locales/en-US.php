@@ -24,6 +24,8 @@ $messages = [
     // Application errors
     'errorManageConnections' => 'The current account cannot manage DNS provider connections.',
     'errorLabelRequired' => 'A connection label is required.',
+    'errorLabelTooLong' => 'A connection label can have at most %%max%% characters.',
+    'errorAccountIdInvalid' => 'The Cloudflare account ID can contain only letters, digits, hyphens, and underscores. Copy it from the overview page of the Cloudflare dashboard.',
     'errorTokenRequired' => 'A provider API token is required.',
     'errorAccountUnavailable' => 'The selected Cloudflare account is not available to this token.',
     'errorAccountAmbiguous' => 'The token can access multiple Cloudflare accounts; specify an account ID.',
