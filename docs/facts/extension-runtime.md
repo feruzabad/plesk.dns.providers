@@ -81,6 +81,11 @@ The extension therefore ships a small PSR-4 loader in
    build-only `composer.json`. It has no PSR-4 entry for the extension (the
    loader in `plib/library/autoload.php` is responsible for application
    classes) and replaces `symfony/polyfill-php80`, which PHP 8.3 does not need.
+   It pins every runtime package to its version in `composer.lock`, so the
+   package ships what the quality suite ran against. Until 2026-11-22 the
+   build resolved the newest versions on the build day: the lock had Guzzle
+   8.3.1, the 0.1.1 package shipped 8.5.0, and a rebuild of the same commit
+   on 2026-11-21 got 8.5.5.
 2. Runs PHP-Scoper (`scoper.inc.php`) over the vendor tree and
    `library/DnsProviders`. Guzzle, the PSR packages, and `beberlei/assert` move
    to the `DnsProvidersVendor\` namespace, and the extension's `use` statements

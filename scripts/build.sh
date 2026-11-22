@@ -16,14 +16,24 @@ rm -rf "$PACKAGE_DIR/src/plib/vendor"
 
 php -r '
 $root = json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);
+$lock = json_decode(file_get_contents($argv[3]), true, 512, JSON_THROW_ON_ERROR);
+// PHP 8.3 is the minimum, so the polyfill has nothing to add.
+$replace = ["symfony/polyfill-php80" => "*"];
+$require = $root["require"];
+// The package ships the versions the quality suite ran against: every
+// runtime package of the lock file is pinned to its locked version.
+foreach ($lock["packages"] as $locked) {
+    if (!array_key_exists($locked["name"], $replace)) {
+        $require[$locked["name"]] = $locked["version"];
+    }
+}
 $package = [
     "name" => $root["name"],
     "description" => $root["description"],
     "type" => $root["type"],
     "license" => $root["license"],
-    "require" => $root["require"],
-    // PHP 8.3 is the minimum, so the polyfill has nothing to add.
-    "replace" => ["symfony/polyfill-php80" => "*"],
+    "require" => $require,
+    "replace" => $replace,
     "config" => [
         "vendor-dir" => "src/plib/vendor",
         "platform" => $root["config"]["platform"],
@@ -33,7 +43,7 @@ $package = [
     "prefer-stable" => $root["prefer-stable"],
 ];
 file_put_contents($argv[2], json_encode($package, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
-' "$ROOT_DIR/composer.json" "$PACKAGE_DIR/composer.json"
+' "$ROOT_DIR/composer.json" "$PACKAGE_DIR/composer.json" "$ROOT_DIR/composer.lock"
 
 # PHP-Scoper lives in its own Composer project so that its dependencies never
 # meet the extension's.

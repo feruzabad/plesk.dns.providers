@@ -9,6 +9,9 @@ installation, not on the development machine.
       in sync.
 - [ ] Add the user-visible changes to `src/CHANGES.md`.
 - [ ] Update `docs/facts` when observed Plesk or Cloudflare behavior changed.
+- [ ] Run `composer install`, so the checks use the versions of
+      `composer.lock`. A `vendor` directory from before a lock update tests
+      other versions than the package ships.
 - [ ] Run the quality suite (`composer check`) on PHP 8.3 and 8.4. All four
       checks must pass.
 - [ ] Check that no credentials, token values, or server-specific paths are in
@@ -22,6 +25,8 @@ installation, not on the development machine.
       `.git`, and no development dependencies.
 - [ ] PHP-Scoper moved Guzzle, the PSR HTTP packages, and Assert into
       `DnsProvidersVendor`; the ZIP has no `vendor/psr/log`.
+- [ ] The package versions in the ZIP's `vendor/composer/installed.json`
+      equal the runtime packages of `composer.lock`.
 - [ ] The Composer autoloader has no optimized class map (uninstall warnings).
 
 ## Clean install (*server*)
