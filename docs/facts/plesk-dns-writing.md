@@ -44,8 +44,16 @@ Observed details:
 - `--del` cannot find a TXT value that ends with `-` (for example the DKIM key
   record `o=-`); it reports "unable to find DNS record" although the record is
   there. Deleting it by ID with `pm_Dns_Record::remove()` works and triggers
-  the backend like the CLI. The writer tries the CLI first and falls back to
-  the record API only for TXT records.
+  the backend like the CLI.
+- `--del` cannot find a TXT value longer than 1007 characters either (1007
+  found, 1008 not, observed 2026-11-22), nor TLSA or DS data in another letter
+  case than Plesk stored it. Adding such values works; Plesk stores TXT values
+  of at least 4081 characters.
+- The writer tries the CLI first. When the CLI cannot find the record, it
+  reads the zone through Plesk's record API, picks the one record that the
+  extension compares as equal, and removes it by ID. Before 2026-11-22 the
+  fallback covered only TXT values with exactly the same text, so an import
+  could not remove a TLSA record with lower-case data.
 - A null MX is written as `-mx '' -mailexchanger . -priority 0`. Plesk
   refuses it while other MX records exist ("Cannot setup NULL MX record while
   another MX records present").

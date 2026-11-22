@@ -6,9 +6,10 @@ namespace PleskExt\DnsProviders\Infrastructure\Plesk\Repository;
 
 use InvalidArgumentException;
 use PleskExt\DnsProviders\Domain\Record;
-use PleskExt\DnsProviders\Domain\TxtRecord;
 use PleskExt\DnsProviders\Domain\ZoneName;
 use PleskExt\DnsProviders\Infrastructure\Plesk\Dns\PleskDnsCliArguments;
+use PleskExt\DnsProviders\Infrastructure\Plesk\Dns\PleskRecordLookup;
+use PleskExt\DnsProviders\Infrastructure\Plesk\Dns\PleskRecordPayload;
 use PleskExt\DnsProviders\Port\DnsZoneWriter;
 use PleskExt\DnsProviders\Port\Exception\ZoneWriteFailed;
 use pm_ApiCli;
@@ -32,10 +33,12 @@ final class PleskDnsZoneWriter implements DnsZoneWriter
         try {
             $this->run('--del', $zone, $record, []);
         } catch (ZoneWriteFailed $exception) {
-            // The dns CLI cannot find a TXT value that ends with "-" (a DKIM
-            // key record uses "o=-"). Plesk's record API removes it by ID and
-            // still goes through Plesk's DNS manager.
-            if ($record instanceof TxtRecord && $this->removeTxtByRecordApi($zone, $record)) {
+            // The dns CLI finds a record only by Plesk's exact spelling of its
+            // value: it cannot find a TXT value that ends with "-" (a DKIM key
+            // record uses "o=-"), nor TLSA or DS data stored in lower case.
+            // Plesk's record API removes the record by ID and still goes
+            // through Plesk's DNS manager.
+            if ($this->removeByRecordApi($zone, $record)) {
                 return;
             }
 
@@ -43,7 +46,7 @@ final class PleskDnsZoneWriter implements DnsZoneWriter
         }
     }
 
-    private function removeTxtByRecordApi(ZoneName $zone, TxtRecord $record): bool
+    private function removeByRecordApi(ZoneName $zone, Record $record): bool
     {
         try {
             $dnsZone = pm_Domain::getByName($zone->value)->getDnsZone();
@@ -51,32 +54,38 @@ final class PleskDnsZoneWriter implements DnsZoneWriter
             return false;
         }
 
-        $host = $record->name->value . '.';
-        $match = null;
+        $candidates = [];
+        $byId = [];
 
         foreach ($dnsZone->getRecords() as $candidate) {
-            if (!$candidate instanceof pm_Dns_Record) {
+            $id = $candidate instanceof pm_Dns_Record ? $candidate->getId() : null;
+
+            if ($id === null) {
                 continue;
             }
 
-            if ($candidate->getType() !== 'TXT' || $candidate->getHost() !== $host || $candidate->getValue() !== $record->text) {
-                continue;
-            }
-
-            if ($match !== null) {
-                // Two records with the same value: do not guess.
-                return false;
-            }
-
-            $match = $candidate;
+            $host = $candidate->getHost() ?? '';
+            $value = $candidate->getValue() ?? '';
+            $candidates[$id] = new PleskRecordPayload(
+                $host,
+                $host,
+                $candidate->getType() ?? '',
+                $value,
+                $candidate->getOption() ?? '',
+                $value,
+                $candidate->getTtl(),
+            );
+            $byId[$id] = $candidate;
         }
+
+        $match = PleskRecordLookup::find($record, $candidates);
 
         if ($match === null) {
             return false;
         }
 
         try {
-            $match->remove();
+            $byId[$match]->remove();
 
             return true;
         } catch (Throwable) {
