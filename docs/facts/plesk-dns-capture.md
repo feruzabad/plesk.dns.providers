@@ -76,6 +76,15 @@ Observed details:
   keeps the binding.
 - The first invocation in a sequence can contain an empty stdin payload
   (`[]` or an empty string).
+- A record change while the domain's DNS service is off calls the backend not
+  at all; switching DNS on sends the full zone with all changes (2026-11-21).
+- Suspending a subscription (`subscription --webspace-off`) and activating it
+  again each send one `update`; the DNS zone stays enabled (2026-11-21).
+- Plesk runs DNS operations one after another. Eight `plesk bin dns` commands
+  started in parallel called the backend in sequence, and the first call
+  already saw all eight records (2026-11-21).
+- Enabling the custom backend only probes it with `[]`; the existing zones are
+  not sent (2026-11-22).
 - A zone's rows include Plesk's own entries that are not DNS records: type
   `AXFR` (transfer restrictions) and `master` (the primary servers of a
   secondary zone). The extension ignores them.

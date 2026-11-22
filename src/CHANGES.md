@@ -1,3 +1,41 @@
+# Unreleased
+
+* Report a Plesk record the extension cannot read as a synchronization
+  failure, naming the record, and keep the provider's records of that name
+  and type. Such a record used to be left out without a message, and an edit
+  that made a record unreadable deleted its live counterpart.
+* Synchronize TXT values up to Cloudflare's limit of 4096 bytes in wire
+  format; longer values are reported instead of being dropped.
+* Synchronize and import a null MX (`MX 0 .`) of a domain that accepts no
+  mail.
+* Read TXT values that Cloudflare stores in quotes, as its dashboard writes
+  them, so such zones can be imported. A TXT value with leading or trailing
+  spaces is no longer rewritten on every synchronization.
+* Stop rewriting a proxied record on every synchronization when its Plesk
+  record has an explicit TTL.
+* Name the record in a synchronization error and say how many more failed.
+* Import: remove TLSA and DS records whose data Plesk stores in lower case,
+  and TXT values longer than 1007 characters; write the DS record of a
+  delegation after its NS record, so Plesk's zone stays valid in between.
+* Import: refuse to start while the Plesk zone has a record the extension
+  cannot read, and show each record's value in the preview.
+* Show the error of a failed connection or bind on the form itself instead of
+  on the next page.
+* Check the connection label length and the account ID format before asking
+  Cloudflare.
+* Handle the other zones of a DNS change when one command of it cannot be
+  read.
+* While Cloudflare cannot be reached, a DNS change in Plesk no longer waits
+  for the connection timeout (about 11 seconds) each time. After a change
+  finds Cloudflare unreachable, further changes are left to the scheduled
+  retry for five minutes; the retry sends them once Cloudflare answers.
+* Check a zone that waits for Cloudflare to activate it once an hour instead
+  of synchronizing it every five minutes. Its history was filled with these
+  runs, and they used the retry task's capacity.
+* No longer write two database errors to Plesk's panel log on a fresh
+  installation.
+* Build the release package with the dependency versions of `composer.lock`.
+
 # 0.1.1
 
 * Keep a working record at the provider when its replacement is refused

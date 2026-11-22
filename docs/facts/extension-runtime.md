@@ -431,6 +431,13 @@ A non-zero backend exit is logged by Plesk, but the local DNS change is still
 committed. Provider synchronization can therefore be recorded as a retryable
 state without blocking Plesk's local DNS operations.
 
+Plesk waits for the backend, so its time adds to every DNS change. Observed
+on 2026-11-21: with `api.cloudflare.com` unreachable, a change took 11 seconds
+(the 10-second connect timeout) and the binding recorded the cURL error; a
+lock held by another process made a change wait 10 seconds, queue a
+resynchronization, and return. The retry task synchronized both cases once
+the cause was gone.
+
 Since 2026-11-22 a provider that does not answer is noted as unreachable, and
 DNS changes in the following five minutes do not wait for it (ADR 0003). The
 outage is kept in the extension's settings (`pm_Settings`, key

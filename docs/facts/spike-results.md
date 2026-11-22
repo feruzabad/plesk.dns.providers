@@ -46,19 +46,23 @@ Environment: Plesk Obsidian 18.0.82.2 (18.0.82.3 from 2026-11-14), PHP 8.3.36, C
 | Review fixes (2026-11-14) | A value change was one PATCH (record ID kept, nothing deleted); an underscore CNAME target was created; a provider A record at Plesk's `ns1` name survived a sync; a TTL-30 replacement was refused while the live record stayed; Plesk itself stores AAAA values compressed; the upgrade added `resync_requested` |
 | Review fixes, Plesk part (2026-11-14) | The schema migration ran on MySQL 8.0.46 (Docker; the old statement fails with 1064) and upgraded the test server's MariaDB to version 1; DNS off sends no backend call, DNS on an `update`, and a domain's `delete` arrives after its row is gone; an extension error reached `panel.log`; pruning kept 100 of 125 synthetic runs |
 | Release 0.1.1 (2026-11-14) | Clean install (7 tables, schema version 1, task, backend off until enabled, bind, sync, paused change caught up by the retry task, uninstall left nothing); upgrade from the published 0.1.0 package kept connection, credentials, binding, and history and added `resync_requested` |
-| Quality | 171 tests, PHPStan max, PHP-CS-Fixer, deptrac all green on PHP 8.3 and 8.4 |
+| End-to-end test of 0.1.1 (2026-11-21) | Plesk 18.0.82.4: clean uninstall and install, server setup, CSRF and escaping, connections, bind and first sync, 25 record edge cases, type changes, TTL limits, proxying, drift (Plesk wins, unsupported types kept), DNS off/on, disabled extension, suspension, creation-time choice (failure path), outages, invalid credentials, lock contention, malformed and multi-zone backend payloads, reseller and customer isolation, account removal, import, external zone deletion, reinstall. 14 findings |
+| Fixes of the end-to-end findings (2026-11-22) | Validated live in a second account: unreadable Plesk record reported and its live record kept; TXT up to 4080 characters synced, 4081 refused with the record named and the live value kept; null MX synced and imported; quoted and multi-string TXT imported; padded TXT and proxied records with a TTL no longer rewritten; TLSA with lower-case data and TXT values over 1007 characters removed by the import; delegation NS/DS written in a valid order; form errors shown on the form; no `panel.log` errors on a fresh installation; a payload with unreadable commands still synchronized its valid zone; the build ships the locked versions |
+| Quality | 241 tests, PHPStan max, PHP-CS-Fixer, deptrac all green on PHP 8.3, 8.4, and 8.5; tests and PHPStan also green with the dependencies of `composer.lock` (Guzzle 8.3.1) |
 
 ## Not yet validated
 
 - Nameserver activation.
-- Drift detection.
 - IDN zones (an IDN host name inside a zone works).
 - Coexistence with another custom DNS backend.
 - Cloudflare account API tokens: verification follows Cloudflare's
   documentation, but no account token was available; whether such a token can
   list accounts is not documented.
-- Concurrent synchronizations of one zone and a backend payload with several
-  zones: unit-tested only.
+- A change that arrives while another synchronization of the zone runs and is
+  picked up by that synchronization's extra round: unit-tested only. Lock
+  contention with the retry task taking the request was validated live.
+- A backend payload with several zones sent by Plesk itself; crafted payloads
+  were validated live.
 
 ## Resolved during the latest session
 

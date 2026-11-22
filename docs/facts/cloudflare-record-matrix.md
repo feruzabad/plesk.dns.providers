@@ -65,6 +65,11 @@ Plesk record types are taken from the Plesk 18.0.82 `dns_recs` schema.
   one-byte characters (16 strings with a length byte each). The extension's
   record model used to cap TXT values at 2048 characters.
 - A null MX (`MX 0 .`, RFC 7505) is accepted and returned with content `.`.
+- A zone that is deleted and added again a few minutes later comes back with
+  the same zone ID and its previous records (observed twice on 2026-11-21 in a
+  second account). Deleting a zone on unbind is therefore not a purge: a later
+  bind finds the old records, and the first synchronization removes those the
+  extension manages.
 - Proxying is chosen per host name (ADR 0003). Validated live: switching one
   host name on updated exactly that record, Cloudflare answered with its proxy
   addresses for it and with the origin for every other name; switching it off
