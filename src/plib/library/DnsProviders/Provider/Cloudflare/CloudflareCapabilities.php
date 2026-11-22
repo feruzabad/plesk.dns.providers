@@ -46,6 +46,9 @@ final class CloudflareCapabilities
                     RecordTypeSet::fromTypes(RecordType::A, RecordType::AAAA, RecordType::CNAME),
                 ),
             ],
+            // "Record content exceeds the allowed length of 4096 wire format
+            // bytes" (error 9015), observed 2026-11-21.
+            maxTxtWireLength: 4096,
         );
     }
 

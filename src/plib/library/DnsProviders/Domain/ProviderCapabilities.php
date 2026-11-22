@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PleskExt\DnsProviders\Domain;
 
+use PleskExt\DnsProviders\Domain\Exception\RecordTooLong;
 use PleskExt\DnsProviders\Domain\Exception\UnsupportedRecordOption;
 use PleskExt\DnsProviders\Domain\Exception\UnsupportedRecordType;
 
@@ -11,6 +12,8 @@ final readonly class ProviderCapabilities
 {
     /**
      * @param list<RecordOptionDefinition> $recordOptions
+     * @param int|null $maxTxtWireLength the longest TXT value the provider stores,
+     *                                   in DNS wire format; null for no limit of its own
      */
     public function __construct(
         public ProviderId $providerId,
@@ -19,6 +22,7 @@ final readonly class ProviderCapabilities
         public bool $supportsZoneCreation,
         public bool $supportsZoneImport,
         public array $recordOptions = [],
+        public ?int $maxTxtWireLength = null,
     ) {
     }
 
@@ -45,6 +49,14 @@ final readonly class ProviderCapabilities
         }
 
         $this->ttlPolicy->validate($record->ttl);
+
+        if (
+            $record instanceof TxtRecord
+            && $this->maxTxtWireLength !== null
+            && $record->wireLength() > $this->maxTxtWireLength
+        ) {
+            throw RecordTooLong::txt($record->wireLength(), $this->maxTxtWireLength, $this->providerId);
+        }
 
         foreach ($record->options->all() as $name => $value) {
             $definition = $this->optionFor($name, $record->type());
