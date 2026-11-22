@@ -57,7 +57,7 @@ final class CloudflareRecordMapper
                 'content' => $record->exchange->value,
                 'priority' => $record->priority,
             ],
-            $record instanceof TxtRecord => $payload + ['content' => $record->text],
+            $record instanceof TxtRecord => $payload + ['content' => CloudflareTxtContent::encode($record->text)],
             $record instanceof SrvRecord => $payload + ['data' => [
                 'priority' => $record->priority,
                 'weight' => $record->weight,
@@ -141,7 +141,7 @@ final class CloudflareRecordMapper
             RecordType::TXT => new TxtRecord(
                 $name,
                 $ttl,
-                CloudflarePayload::string($payload, 'content'),
+                CloudflareTxtContent::decode(CloudflarePayload::string($payload, 'content')),
                 $options,
             ),
             RecordType::SRV => $this->srv($payload, $name, $ttl, $options),

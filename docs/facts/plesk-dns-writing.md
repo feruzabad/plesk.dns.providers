@@ -63,7 +63,9 @@ Observed details:
 
 Not expressible, and therefore refused by the import: CAA with non-zero flags,
 HTTPS parameters other than `alpn`, `port`, `ipv4hint`, `ipv6hint`, and
-`no-default-alpn`, TXT values with double quotes, PTR records in a domain zone.
+`no-default-alpn`, TXT values that contain a double quote, PTR records in a
+domain zone. Quoted TXT content at Cloudflare is read as its value first, so
+the quotes of the zone-file notation are not part of it.
 
 ## Live validation
 

@@ -44,6 +44,20 @@ Plesk record types are taken from the Plesk 18.0.82 `dns_recs` schema.
 - A zone can be deleted through the API.
 - `proxied` is accepted for A, AAAA, and CNAME. Setting it to `true` forces TTL
   `1` (automatic).
+- TXT `content` is zone-file notation (observed 2026-11-21):
+  - Unquoted content is stored as given but trimmed: `  padded  ` becomes
+    `padded`. A long unquoted value is stored and returned as one value.
+  - Quoted content is kept as written, including several strings
+    (`"part1" "part2"` is one value, `part1part2`) and escapes (`\"`, `\\`).
+    A quoted string longer than 255 bytes is split into several quoted
+    strings, and decimal escapes (`\098`) are decoded.
+  - The Cloudflare dashboard writes TXT content quoted (`"v=spf1 -all"`).
+  - The extension reads a sequence of quoted strings as its value and writes
+    a value quoted, in strings of at most 255 bytes, only when Cloudflare
+    would change it unquoted: leading or trailing whitespace, or a leading
+    quote. Before 2026-11-22 quoted content was taken literally, so a zone
+    with dashboard-made TXT records could not be imported, and a value with
+    surrounding spaces was rewritten on every synchronization.
 - TXT content is limited to 4096 bytes in wire format, error `9015` "Record
   content exceeds the allowed length of 4096 wire format bytes": 4080
   one-byte characters (16 strings with a length byte each). The extension's
@@ -117,5 +131,4 @@ failures.
 - Wildcard proxying and CNAME flattening edge cases.
 - DNSSEC state and DS records at the apex.
 - Rate-limit behavior for bulk record changes.
-- Multi-value TXT chunking above 255 characters.
 - Cloudflare paid-plan features and tags.

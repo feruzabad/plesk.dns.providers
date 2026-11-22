@@ -120,6 +120,29 @@ final class CloudflareRecordMapperTest extends TestCase
         self::assertSame(300, $mapped->ttl->seconds);
     }
 
+    public function testReadsTheValueOfAQuotedTxtRecord(): void
+    {
+        // The Cloudflare dashboard stores TXT content in quotes.
+        $mapped = $this->mapper->toDomain([
+            'id' => 'record-id',
+            'type' => 'TXT',
+            'name' => 'example.com',
+            'content' => '"v=spf1 -all"',
+            'ttl' => 1,
+            'proxied' => false,
+        ]);
+
+        self::assertInstanceOf(TxtRecord::class, $mapped);
+        self::assertSame('v=spf1 -all', $mapped->text);
+    }
+
+    public function testQuotesATxtValueCloudflareWouldTrim(): void
+    {
+        $record = new TxtRecord(RecordName::fromString('_padded.example.com'), Ttl::auto(), '  padded  ');
+
+        self::assertSame('"  padded  "', $this->mapper->toPayload($record)['content']);
+    }
+
     public function testNullMxRoundTrips(): void
     {
         // As the Cloudflare dashboard stores the null MX of a parked domain.

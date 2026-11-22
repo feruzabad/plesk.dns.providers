@@ -1,0 +1,104 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PleskExt\DnsProviders\Tests\Unit\Provider\Cloudflare;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use PleskExt\DnsProviders\Provider\Cloudflare\CloudflareTxtContent;
+
+/**
+ * The cases are what Cloudflare stored for each form on 2026-11-21.
+ */
+final class CloudflareTxtContentTest extends TestCase
+{
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function storedContent(): iterable
+    {
+        yield 'quoted by the dashboard' => ['"v=spf1 -all"', 'v=spf1 -all'];
+        yield 'several strings are one value' => ['"part1" "part2"', 'part1part2'];
+        yield 'escaped quote' => ['"a\"b"', 'a"b'];
+        yield 'escaped backslash' => ['"a\\\\b"', 'a\b'];
+        yield 'decimal escape' => ['"a\098c"', 'abc'];
+        yield 'quoted spaces are kept' => ['"  padded  "', '  padded  '];
+        yield 'empty string' => ['""', ''];
+        yield 'unquoted content is the value' => ['v=DMARC1; p=quarantine', 'v=DMARC1; p=quarantine'];
+        yield 'unquoted inner quote' => ['a"b', 'a"b'];
+        yield 'unquoted backslash' => ['a\b', 'a\b'];
+        yield 'text after a quoted string is not split' => ['"one"two', '"one"two'];
+        yield 'unterminated string' => ['"open', '"open'];
+    }
+
+    #[DataProvider('storedContent')]
+    public function testDecodesStoredContent(string $content, string $value): void
+    {
+        self::assertSame($value, CloudflareTxtContent::decode($content));
+    }
+
+    public function testDecodesAStringCloudflareSplitAt255Bytes(): void
+    {
+        $stored = '"' . str_repeat('a', 255) . '" "' . str_repeat('a', 45) . '"';
+
+        self::assertSame(str_repeat('a', 300), CloudflareTxtContent::decode($stored));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function values(): iterable
+    {
+        yield 'plain value stays unquoted' => ['v=spf1 -all', 'v=spf1 -all'];
+        yield 'inner quote stays unquoted' => ['a"b', 'a"b'];
+        yield 'leading and trailing spaces are quoted' => ['  padded  ', '"  padded  "'];
+        yield 'trailing tab is quoted' => ["value\t", "\"value\t\""];
+        yield 'quotes and backslashes are escaped' => [' a"b\c', '" a\"b\\\\c"'];
+        yield 'a value starting with a quote is quoted' => ['"x', '"\"x"'];
+    }
+
+    #[DataProvider('values')]
+    public function testEncodesAValue(string $value, string $content): void
+    {
+        self::assertSame($content, CloudflareTxtContent::encode($value));
+    }
+
+    public function testSplitsAQuotedValueInto255ByteStrings(): void
+    {
+        $value = ' ' . str_repeat('a', 299);
+
+        self::assertSame(
+            '" ' . str_repeat('a', 254) . '" "' . str_repeat('a', 45) . '"',
+            CloudflareTxtContent::encode($value),
+        );
+    }
+
+    public function testDoesNotSplitAMultibyteCharacter(): void
+    {
+        // 1 + 200 * 2 bytes: the first string ends after the 127th "ü".
+        $value = ' ' . str_repeat('ü', 200);
+
+        self::assertSame(
+            '" ' . str_repeat('ü', 127) . '" "' . str_repeat('ü', 73) . '"',
+            CloudflareTxtContent::encode($value),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function roundTrips(): iterable
+    {
+        yield 'plain' => ['v=DKIM1; k=rsa; p=MIIBIjANBg'];
+        yield 'padded' => ['  spaced  value  '];
+        yield 'long padded' => [' ' . str_repeat('x', 600) . ' '];
+        yield 'escapes' => [' quote " and backslash \ '];
+    }
+
+    #[DataProvider('roundTrips')]
+    public function testEveryValueSurvivesARoundTrip(string $value): void
+    {
+        self::assertSame($value, CloudflareTxtContent::decode(CloudflareTxtContent::encode($value)));
+    }
+}
