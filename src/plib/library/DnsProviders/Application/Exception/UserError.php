@@ -20,21 +20,24 @@ final class UserError extends InvalidArgumentException
 
     /**
      * @param array<string, int|string> $parameters
+     * @param string|null $storedKey the key to store instead, for a message
+     *                               that needs its parameters
      */
     public function __construct(
         public readonly string $messageKey,
         public readonly array $parameters = [],
+        private readonly ?string $storedKey = null,
     ) {
         parent::__construct($messageKey);
     }
 
     /**
      * The text to store in the database so that a later request can translate
-     * it. Only the key is stored; parameters are for immediate failures.
+     * it. Only a key is stored; parameters are for immediate failures.
      */
     public function storedMessage(): string
     {
-        return self::STORED_PREFIX . $this->messageKey;
+        return self::STORED_PREFIX . ($this->storedKey ?? $this->messageKey);
     }
 
     /**

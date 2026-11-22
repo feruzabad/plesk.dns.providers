@@ -41,6 +41,13 @@ change or reject records.
   records. (Amended 2026-11-22; such a record used to be left out without a
   message, so an edit that made a record unreadable deleted it at the
   provider.)
+- Binding to a provider zone that already exists asks for a confirmation when
+  the first synchronization would delete or change records there; the page
+  offers the import instead. Records the synchronization leaves alone (the
+  provider's apex name servers, address records at name-server host names,
+  records of an unreadable Plesk record) do not count, and an import is not
+  asked. (Decided 2026-11-22; binding used to replace such records without
+  asking.)
 - Deletion of the provider zone on domain removal is configurable; the default
   is to keep the zone.
 - Unbinding keeps the provider zone. The account that manages the binding can

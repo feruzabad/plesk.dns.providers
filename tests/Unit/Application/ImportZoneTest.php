@@ -442,7 +442,7 @@ final class ImportZoneTest extends TestCase
             $panel,
             $panel,
             $authorization,
-            new BindDomain($providers, $connections, $credentials, $bindings, $domains, $clients, $authorization, new InMemoryPendingBindings()),
+            new BindDomain($providers, $connections, $credentials, $bindings, $domains, $clients, $authorization, new InMemoryPendingBindings(), $panel),
             new SyncBinding(
                 $providers,
                 $connections,

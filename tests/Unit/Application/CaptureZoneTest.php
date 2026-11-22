@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 use PleskExt\DnsProviders\Application\BindDomain;
 use PleskExt\DnsProviders\Application\CaptureZone;
+use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Application\ProviderRegistry;
 use PleskExt\DnsProviders\Application\SyncBinding;
 use PleskExt\DnsProviders\Domain\BindingAuthorization;
@@ -30,8 +31,11 @@ use PleskExt\DnsProviders\Domain\ProviderConnection;
 use PleskExt\DnsProviders\Domain\ProviderId;
 use PleskExt\DnsProviders\Domain\ProviderZone;
 use PleskExt\DnsProviders\Domain\ProviderZoneId;
+use PleskExt\DnsProviders\Domain\RecordSet;
 use PleskExt\DnsProviders\Domain\Secret;
+use PleskExt\DnsProviders\Domain\UnsupportedRecordCollection;
 use PleskExt\DnsProviders\Domain\ZoneName;
+use PleskExt\DnsProviders\Domain\ZoneSnapshot;
 use PleskExt\DnsProviders\Domain\ZoneStatus;
 use PleskExt\DnsProviders\Port\BindingRepository;
 use PleskExt\DnsProviders\Port\ClientHierarchyRepository;
@@ -121,6 +125,7 @@ final class CaptureZoneTest extends TestCase
             ZoneStatus::Pending,
             new NameserverSet(),
         ));
+        $client->method('snapshot')->willReturn(new ZoneSnapshot(RecordSet::empty(), new UnsupportedRecordCollection()));
         $bindings = self::createMock(BindingRepository::class);
         $bindings->method('findByZoneName')->willReturn(null);
         $bindings->method('findByDomainId')->willReturn(null);
@@ -130,6 +135,35 @@ final class CaptureZoneTest extends TestCase
 
         self::assertSame(0, $this->pending->openCount());
         self::assertSame([], $this->pending->listFailed(ClientId::fromInt(self::ADMIN)));
+    }
+
+    public function testAChoiceDoesNotReplaceTheRecordsOfAnExistingProviderZone(): void
+    {
+        // Nobody can confirm the replacement while Plesk creates the domain.
+        $this->pending->add(ClientId::fromInt(self::ADMIN), $this->connectionId(), $this->zone);
+        $client = self::createStub(ProviderClient::class);
+        $client->method('findZone')->willReturn(new ProviderZone(
+            ProviderZoneId::fromString('zone-1'),
+            $this->zone,
+            ProviderAccountId::fromString('account-1'),
+            ZoneStatus::Active,
+            new NameserverSet(),
+        ));
+        $client->method('snapshot')->willReturn(new ZoneSnapshot(
+            RecordSet::fromRecords(RecordFactory::a('www.new.example', '192.0.2.99')),
+            new UnsupportedRecordCollection(),
+        ));
+
+        try {
+            $this->captureZone(self::ADMIN, self::ADMIN, $client)->capture($this->zone);
+            self::fail('The refusal must reach the backend so it is logged.');
+        } catch (UserError $error) {
+            self::assertSame('errorProviderZoneHasRecords', $error->messageKey);
+        }
+
+        $failed = $this->pending->listFailed(ClientId::fromInt(self::ADMIN));
+        self::assertCount(1, $failed);
+        self::assertSame(UserError::STORED_PREFIX . 'noteProviderZoneHasRecords', $failed[0]->error);
     }
 
     public function testAPausedCaptureLeavesTheBindingWaitingAndSendsNothing(): void
@@ -255,7 +289,7 @@ final class CaptureZoneTest extends TestCase
             $clients,
             $bindings,
             $this->pending,
-            new BindDomain($providers, $connections, $credentials, $bindings, $domains, $clients, $authorization, $this->pending),
+            new BindDomain($providers, $connections, $credentials, $bindings, $domains, $clients, $authorization, $this->pending, new InMemoryPanelZone()),
             new SyncBinding(
                 $providers,
                 $connections,

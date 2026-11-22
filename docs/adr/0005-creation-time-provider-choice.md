@@ -27,6 +27,11 @@ that failed after the intent was claimed left no trace outside the panel log.
   older one.
 - A failed bind marks the intent as failed with the provider's error. It is not
   retried automatically.
+- The choice does not bind a provider zone that already exists when its first
+  synchronization would delete or change records there: nobody can confirm
+  that while Plesk creates the domain. The intent fails with that reason, and
+  the hosting provider binds the domain with a confirmation or imports the
+  zone. (Decided 2026-11-22.)
 - The failure is shown to the hosting provider on the extension's domain list
   and domain page while the domain is unbound.
 - A failure is removed when the domain is bound, when the domain is deleted, or

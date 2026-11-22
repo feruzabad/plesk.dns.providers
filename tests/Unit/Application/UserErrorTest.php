@@ -17,6 +17,14 @@ final class UserErrorTest extends TestCase
         self::assertSame('errorDomainNotFound', UserError::storedKey($error->storedMessage()));
     }
 
+    public function testStoresTheKeyGivenForLaterWhenTheParametersWouldBeLost(): void
+    {
+        $error = new UserError('errorZoneHasCount', ['count' => 3], 'noteZoneWithoutCount');
+
+        self::assertSame('errorZoneHasCount', $error->messageKey);
+        self::assertSame('i18n:noteZoneWithoutCount', $error->storedMessage());
+    }
+
     public function testPlainTextIsNotAStoredMessage(): void
     {
         self::assertNull(UserError::storedKey('The provider said no.'));

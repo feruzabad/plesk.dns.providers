@@ -35,6 +35,7 @@ $messages = [
     'errorConnectionNotUsable' => 'The connection cannot be used for this domain.',
     'errorDnsZoneMissing' => 'The domain does not have an active Plesk DNS zone.',
     'errorAlreadyBound' => 'The domain already has a provider binding.',
+    'errorProviderZoneHasRecords' => 'The zone %%zone%% already exists at the provider. Binding would delete or change %%count%% of its records there, because the Plesk zone becomes the source of truth. Import the zone to keep them, or select "Replace the records of an existing provider zone" and bind again.',
     'errorNoProviderZone' => 'The provider has no zone for this domain to import.',
     'errorImportUnreadable' => 'The Plesk zone has a record the extension cannot read (%%record%%: %%reason%%). Change or remove it in Plesk before importing.',
     'errorConnectionNoAccount' => 'The connection has no Cloudflare account selected.',
@@ -57,6 +58,7 @@ $messages = [
     'noteProviderUnreachable' => 'A DNS change is waiting to be synchronized: the provider could not be reached a few minutes ago. The scheduled retry sends the change when the provider answers again.',
     'noteDnsDisabled' => 'The Plesk DNS zone is disabled.',
     'noteProviderZoneMissing' => 'The provider zone was not found, or the API token of the connection can no longer access it.',
+    'noteProviderZoneHasRecords' => 'The zone already exists at the provider, and binding would delete or change records there that Plesk does not have. The domain stays on Plesk DNS. Import the zone to keep those records, or bind the domain with "Replace the records of an existing provider zone" selected.',
     'noteOrphaned' => 'The domain is no longer hosted by the connection owner.',
 
     // Server setup
@@ -134,12 +136,15 @@ $messages = [
     // Bind
     'bindTitle' => 'Bind a domain',
     'bindUnavailable' => 'A domain can be bound when it has an active Plesk DNS zone, is not already bound, and this account owns at least one provider connection.',
-    'bindIntro' => 'Binding a domain makes its Plesk DNS zone the source of truth. Existing records are copied to the provider; later Plesk changes are synchronized automatically. If the zone already exists at the provider, its records that Plesk does not have are deleted there. To keep them, import the provider zone instead.',
+    'bindIntro' => 'Binding a domain makes its Plesk DNS zone the source of truth. Existing records are copied to the provider; later Plesk changes are synchronized automatically. If the zone already exists at the provider, its records that Plesk does not have are deleted there, and binding asks you to confirm that first. To keep them, import the provider zone instead.',
     'fieldDomain' => 'Domain',
     'fieldConnection' => 'DNS provider connection',
     'fieldProxyDefault' => 'Proxy new host names through Cloudflare by default',
     'fieldProxyDefaultHint' => 'Applies to A, AAAA, and CNAME records added later. Host names used by mail or name servers are never proxied by default.',
+    'fieldReplaceProviderRecords' => 'Replace the records of an existing provider zone',
+    'fieldReplaceProviderRecordsHint' => 'Needed only when the zone already exists at the provider with records that Plesk does not have or has with other values. They are deleted or changed there.',
     'bindButton' => 'Bind domain',
+    'bindImportInstead' => 'Import the zone instead',
     'bindFirstSyncFailed' => 'The domain was bound, but the first synchronization failed.',
     'bindDone' => 'The domain was bound and its DNS zone was synchronized.',
 

@@ -203,6 +203,10 @@ final class IndexController extends pm_Controller_Action
                 'label' => self::lmsg('fieldProxyDefault'),
                 'description' => self::lmsg('fieldProxyDefaultHint'),
             ]);
+            $form->addElement('checkbox', 'replace_provider_records', [
+                'label' => self::lmsg('fieldReplaceProviderRecords'),
+                'description' => self::lmsg('fieldReplaceProviderRecordsHint'),
+            ]);
             $form->addControlButtons([
                 'sendTitle' => self::lmsg('bindButton'),
                 'cancelLink' => pm_Context::getBaseUrl(),
@@ -217,6 +221,7 @@ final class IndexController extends pm_Controller_Action
                         $domainId,
                         $connectionId,
                         $this->formChecked($form, 'proxy_web_records'),
+                        replaceProviderRecords: $this->formChecked($form, 'replace_provider_records'),
                     );
                     $binding = PleskServices::syncBinding()->syncAsActor($actor, $domainId);
 
@@ -227,6 +232,17 @@ final class IndexController extends pm_Controller_Action
                     }
 
                     $this->json(['redirect' => pm_Context::getBaseUrl()]);
+                } catch (UserError $error) {
+                    // An existing provider zone whose records binding would
+                    // replace: offer the import that keeps them.
+                    $importLink = $error->messageKey === 'errorProviderZoneHasRecords'
+                        ? $this->importPreviewUrl(
+                            DomainId::fromInt($this->formInt($form, 'domain_id')),
+                            ConnectionId::fromString($this->formString($form, 'connection_id')),
+                            $this->formChecked($form, 'proxy_web_records'),
+                        )
+                        : null;
+                    $this->formError($this->userMessage($error), $importLink, self::lmsg('bindImportInstead'));
                 } catch (Throwable $exception) {
                     $this->formError($this->userMessage($exception));
                 }
@@ -301,11 +317,7 @@ final class IndexController extends pm_Controller_Action
             $domainId = DomainId::fromInt($this->formInt($form, 'domain_id'));
             $connectionId = ConnectionId::fromString($this->formString($form, 'connection_id'));
             $proxy = $this->formChecked($form, 'proxy_web_records');
-            $previewUrl = $importUrl . '?' . http_build_query([
-                'domain_id' => $domainId->value,
-                'connection_id' => $connectionId->value,
-                'proxy' => $proxy ? '1' : '0',
-            ]);
+            $previewUrl = $this->importPreviewUrl($domainId, $connectionId, $proxy);
 
             if ($this->postValue('confirmed') !== '1') {
                 $this->json(['redirect' => $previewUrl]);
@@ -1344,11 +1356,29 @@ final class IndexController extends pm_Controller_Action
      * forms in the background, so a message added with pm_View_Status would
      * appear only on the next page.
      */
-    private function formError(string $message): void
+    private function formError(string $message, ?string $linkUrl = null, string $linkText = ''): void
     {
+        $content = $this->escape($message);
+
+        if ($linkUrl !== null) {
+            $content .= ' <a href="' . $this->escape($linkUrl) . '">' . $this->escape($linkText) . '</a>';
+        }
+
         $this->json([
             'status' => 'error',
-            'statusMessages' => [['status' => 'error', 'content' => $this->escape($message)]],
+            'statusMessages' => [['status' => 'error', 'content' => $content]],
+        ]);
+    }
+
+    /**
+     * The import page with the plan for a domain and a connection.
+     */
+    private function importPreviewUrl(DomainId $domainId, ConnectionId $connectionId, bool $proxy): string
+    {
+        return $this->actionUrl('import') . '?' . http_build_query([
+            'domain_id' => $domainId->value,
+            'connection_id' => $connectionId->value,
+            'proxy' => $proxy ? '1' : '0',
         ]);
     }
 

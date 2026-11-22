@@ -13,12 +13,20 @@ use PleskExt\DnsProviders\Domain\ClientId;
 use PleskExt\DnsProviders\Domain\ConnectionId;
 use PleskExt\DnsProviders\Domain\DomainBinding;
 use PleskExt\DnsProviders\Domain\DomainId;
+use PleskExt\DnsProviders\Domain\ProviderZone;
+use PleskExt\DnsProviders\Domain\ProxyPolicy;
+use PleskExt\DnsProviders\Domain\Record;
+use PleskExt\DnsProviders\Domain\RecordSet;
+use PleskExt\DnsProviders\Domain\RecordSetDiff;
+use PleskExt\DnsProviders\Domain\ZoneName;
 use PleskExt\DnsProviders\Port\BindingRepository;
 use PleskExt\DnsProviders\Port\ClientHierarchyRepository;
 use PleskExt\DnsProviders\Port\ConnectionRepository;
 use PleskExt\DnsProviders\Port\CredentialVault;
+use PleskExt\DnsProviders\Port\DnsZoneRepository;
 use PleskExt\DnsProviders\Port\DomainRepository;
 use PleskExt\DnsProviders\Port\PendingBindingRepository;
+use PleskExt\DnsProviders\Port\ProviderClient;
 
 final readonly class BindDomain
 {
@@ -31,11 +39,18 @@ final readonly class BindDomain
         private ClientHierarchyRepository $clients,
         private BindingAuthorization $authorization,
         private PendingBindingRepository $pendingBindings,
+        private DnsZoneRepository $dnsZones,
     ) {
     }
 
     /**
      * In import mode the provider zone must already exist; it is never created.
+     *
+     * Binding makes the Plesk zone the source of truth. When the provider zone
+     * already exists and its first synchronization would delete or change
+     * records there, the bind is refused unless $replaceProviderRecords
+     * confirms it. An import binds only once Plesk reproduces the provider
+     * zone, so it is not asked.
      */
     public function bind(
         Actor $actor,
@@ -43,6 +58,7 @@ final readonly class BindDomain
         ConnectionId $connectionId,
         bool $proxyWebRecords = false,
         BindingMode $mode = BindingMode::Export,
+        bool $replaceProviderRecords = false,
     ): DomainBinding {
         if (!$actor->canAccessExtension()) {
             throw new UserError('errorBindDomains');
@@ -66,15 +82,27 @@ final readonly class BindDomain
             throw new UserError('errorConnectionNotUsable');
         }
 
-        return $this->bindForHostingProvider($actor->clientId, $domainId, $connectionId, $proxyWebRecords, $mode);
+        return $this->bindForHostingProvider(
+            $actor->clientId,
+            $domainId,
+            $connectionId,
+            $proxyWebRecords,
+            $mode,
+            $replaceProviderRecords,
+        );
     }
 
+    /**
+     * The creation-time choice binds without a confirmation, so it is
+     * refused for a provider zone whose records it would replace.
+     */
     public function bindForHostingProvider(
         ClientId $managedBy,
         DomainId $domainId,
         ConnectionId $connectionId,
         bool $proxyWebRecords = false,
         BindingMode $mode = BindingMode::Export,
+        bool $replaceProviderRecords = false,
     ): DomainBinding {
         $domain = $this->domains->find($domainId);
 
@@ -100,15 +128,8 @@ final readonly class BindDomain
 
         $existing = $this->bindings->findByDomainId($domainId);
 
-        if ($existing !== null) {
-            if (!$this->authorization->isSuperseded($existing, $domain->ownerClientId, $hierarchy)) {
-                throw new UserError('errorAlreadyBound');
-            }
-
-            // Left behind by the previous hosting provider after the domain
-            // moved. Nothing is transferred: the old provider zone and the old
-            // connection stay with their owner.
-            $this->bindings->delete($existing);
+        if ($existing !== null && !$this->authorization->isSuperseded($existing, $domain->ownerClientId, $hierarchy)) {
+            throw new UserError('errorAlreadyBound');
         }
 
         $factory = $this->providers->get($connection->providerId);
@@ -126,6 +147,23 @@ final readonly class BindDomain
             }
 
             $zone = $client->createZone($connection->externalAccountId, $domain->name);
+        } elseif ($mode === BindingMode::Export && !$replaceProviderRecords) {
+            $replaced = $this->providerRecordsToReplace($client, $zone, $domain->name, $proxyWebRecords);
+
+            if ($replaced > 0) {
+                throw new UserError(
+                    'errorProviderZoneHasRecords',
+                    ['count' => $replaced, 'zone' => $domain->name->value],
+                    'noteProviderZoneHasRecords',
+                );
+            }
+        }
+
+        if ($existing !== null) {
+            // Left behind by the previous hosting provider after the domain
+            // moved. Nothing is transferred: the old provider zone and the old
+            // connection stay with their owner.
+            $this->bindings->delete($existing);
         }
 
         $binding = $this->bindings->save(new DomainBinding(
@@ -148,5 +186,44 @@ final readonly class BindDomain
         $this->pendingBindings->deleteForZone($domain->name);
 
         return $binding;
+    }
+
+    /**
+     * How many records of the provider zone the first synchronization would
+     * delete or change. What it leaves alone does not count: the provider's
+     * apex name servers, address records at the name-server host names of
+     * either side, and the records of a Plesk record that cannot be read.
+     */
+    private function providerRecordsToReplace(
+        ProviderClient $client,
+        ProviderZone $zone,
+        ZoneName $name,
+        bool $proxyWebRecords,
+    ): int {
+        $panel = $this->dnsZones->load($name, new ProxyPolicy($proxyWebRecords));
+        $snapshot = $client->snapshot($zone);
+        $nameserverHosts = array_values(array_unique([
+            ...$snapshot->records->apexNameserverNames($name),
+            ...$panel->records->apexNameserverNames($name),
+        ]));
+        $unreadableSlots = [];
+
+        foreach ($panel->unreadable as $record) {
+            $unreadableSlots[strtoupper($record->recordType) . '|' . $record->name->value] = true;
+        }
+
+        $atProvider = RecordSet::fromIterable(array_filter(
+            $snapshot->records->withoutAddressRecordsAt($nameserverHosts)->withoutApexNameservers($name)->all(),
+            static fn (Record $record): bool => !array_key_exists(
+                $record->type()->value . '|' . $record->name->value,
+                $unreadableSlots,
+            ),
+        ));
+        $diff = RecordSetDiff::between(
+            $panel->records->withoutAddressRecordsAt($nameserverHosts)->withoutApexNameservers($name),
+            $atProvider,
+        );
+
+        return count($diff->toUpdate) + count($diff->toDelete);
     }
 }

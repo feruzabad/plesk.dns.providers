@@ -176,6 +176,7 @@ final class PleskServices
             self::clients(),
             new BindingAuthorization(),
             self::pendingBindings(),
+            self::dnsZones(),
         );
     }
 

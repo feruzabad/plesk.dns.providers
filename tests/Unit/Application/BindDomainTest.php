@@ -29,8 +29,16 @@ use PleskExt\DnsProviders\Domain\ProviderConnection;
 use PleskExt\DnsProviders\Domain\ProviderId;
 use PleskExt\DnsProviders\Domain\ProviderZone;
 use PleskExt\DnsProviders\Domain\ProviderZoneId;
+use PleskExt\DnsProviders\Domain\Record;
+use PleskExt\DnsProviders\Domain\RecordName;
+use PleskExt\DnsProviders\Domain\RecordSet;
 use PleskExt\DnsProviders\Domain\Secret;
+use PleskExt\DnsProviders\Domain\Ttl;
+use PleskExt\DnsProviders\Domain\TxtRecord;
+use PleskExt\DnsProviders\Domain\UnsupportedRecord;
+use PleskExt\DnsProviders\Domain\UnsupportedRecordCollection;
 use PleskExt\DnsProviders\Domain\ZoneName;
+use PleskExt\DnsProviders\Domain\ZoneSnapshot;
 use PleskExt\DnsProviders\Domain\ZoneStatus;
 use PleskExt\DnsProviders\Port\BindingRepository;
 use PleskExt\DnsProviders\Port\ClientHierarchyRepository;
@@ -54,6 +62,12 @@ final class BindDomainTest extends TestCase
 
     /** @var list<DomainBinding> */
     private array $saved = [];
+
+    /** The Plesk zone of the domain. */
+    private ?InMemoryPanelZone $panel = null;
+
+    /** @var list<Record> records of the existing provider zone */
+    private array $providerRecords = [];
 
     public function testCurrentHostingProviderReplacesABindingLeftByThePreviousOne(): void
     {
@@ -92,6 +106,111 @@ final class BindDomainTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         $bindDomain->bind($previous, DomainId::fromInt(10), $this->connectionId());
+    }
+
+    public function testAsksBeforeReplacingTheRecordsOfAnExistingProviderZone(): void
+    {
+        $this->panel = new InMemoryPanelZone(RecordFactory::a('www.moved.example', '192.0.2.10'));
+        $this->providerRecords = [
+            RecordFactory::a('www.moved.example', '192.0.2.99'),
+            RecordFactory::mx('moved.example', 10, 'mail.moved.example'),
+        ];
+
+        try {
+            $this->bindDomain(null)->bind($this->reseller(), DomainId::fromInt(10), $this->connectionId());
+            self::fail('Binding must ask before it replaces records at the provider.');
+        } catch (UserError $error) {
+            self::assertSame('errorProviderZoneHasRecords', $error->messageKey);
+            self::assertSame(['count' => 2, 'zone' => 'moved.example'], $error->parameters);
+            self::assertSame('i18n:noteProviderZoneHasRecords', $error->storedMessage());
+        }
+
+        self::assertSame([], $this->saved);
+    }
+
+    public function testReplacesTheRecordsOfAnExistingProviderZoneWhenConfirmed(): void
+    {
+        $this->panel = new InMemoryPanelZone(RecordFactory::a('www.moved.example', '192.0.2.10'));
+        $this->providerRecords = [RecordFactory::a('www.moved.example', '192.0.2.99')];
+
+        $this->bindDomain(null)->bind(
+            $this->reseller(),
+            DomainId::fromInt(10),
+            $this->connectionId(),
+            replaceProviderRecords: true,
+        );
+
+        self::assertCount(1, $this->saved);
+    }
+
+    public function testCountsAProviderRecordThatTheSynchronizationWouldChange(): void
+    {
+        // Plesk has the same record, but the binding's default would stop
+        // proxying it.
+        $this->panel = new InMemoryPanelZone(RecordFactory::a('www.moved.example', '192.0.2.10'));
+        $this->providerRecords = [RecordFactory::a('www.moved.example', '192.0.2.10', null, true)];
+
+        try {
+            $this->bindDomain(null)->bind($this->reseller(), DomainId::fromInt(10), $this->connectionId());
+            self::fail('Binding must ask before it changes records at the provider.');
+        } catch (UserError $error) {
+            self::assertSame(['count' => 1, 'zone' => 'moved.example'], $error->parameters);
+        }
+    }
+
+    public function testBindsAnExistingProviderZoneThatPleskAlreadyMatches(): void
+    {
+        // What the synchronization leaves alone does not count: the provider's
+        // own name servers, address records at either side's name-server host
+        // names, and the records of a Plesk record that cannot be read.
+        $this->panel = new InMemoryPanelZone(
+            RecordFactory::a('www.moved.example', '192.0.2.10'),
+            RecordFactory::ns('moved.example', 'ns1.moved.example'),
+            RecordFactory::a('ns1.moved.example', '192.0.2.1'),
+        );
+        $this->panel->unreadable = [new UnsupportedRecord(RecordName::fromString('_long.moved.example'), 'TXT', 'Too long.')];
+        $this->providerRecords = [
+            RecordFactory::a('www.moved.example', '192.0.2.10'),
+            RecordFactory::ns('moved.example', 'kristin.ns.cloudflare.com'),
+            RecordFactory::a('kristin.ns.cloudflare.com', '192.0.2.200'),
+            RecordFactory::a('ns1.moved.example', '192.0.2.250'),
+            new TxtRecord(RecordName::fromString('_long.moved.example'), Ttl::auto(), 'the live value'),
+        ];
+
+        $this->bindDomain(null)->bind($this->reseller(), DomainId::fromInt(10), $this->connectionId());
+
+        self::assertCount(1, $this->saved);
+    }
+
+    public function testAnImportIsNotAskedAgain(): void
+    {
+        // The import binds only when Plesk reproduces the provider zone; only
+        // proxy states may still differ.
+        $this->panel = new InMemoryPanelZone(RecordFactory::a('www.moved.example', '192.0.2.10'));
+        $this->providerRecords = [RecordFactory::a('www.moved.example', '192.0.2.10', null, true)];
+
+        $this->bindDomain(null)->bind(
+            $this->reseller(),
+            DomainId::fromInt(10),
+            $this->connectionId(),
+            mode: BindingMode::Import,
+        );
+
+        self::assertCount(1, $this->saved);
+    }
+
+    public function testARefusedBindKeepsTheBindingLeftByThePreviousHostingProvider(): void
+    {
+        $this->providerRecords = [RecordFactory::a('www.moved.example', '192.0.2.99')];
+
+        try {
+            $this->bindDomain($this->binding(7, managedBy: 1))->bind($this->reseller(), DomainId::fromInt(10), $this->connectionId());
+            self::fail('Binding must ask before it replaces records at the provider.');
+        } catch (UserError $error) {
+            self::assertSame('errorProviderZoneHasRecords', $error->messageKey);
+        }
+
+        self::assertSame([], $this->deleted);
     }
 
     private function bindDomain(?DomainBinding $existing, int $connectionOwner = self::RESELLER): BindDomain
@@ -134,6 +253,10 @@ final class BindDomainTest extends TestCase
             ZoneStatus::Active,
             new NameserverSet(),
         ));
+        $client->method('snapshot')->willReturnCallback(fn (): ZoneSnapshot => new ZoneSnapshot(
+            RecordSet::fromRecords(...$this->providerRecords),
+            new UnsupportedRecordCollection(),
+        ));
         $factory = self::createStub(ProviderFactory::class);
         $factory->method('providerId')->willReturn(ProviderId::fromString('cloudflare'));
         $factory->method('create')->willReturn($client);
@@ -158,6 +281,7 @@ final class BindDomainTest extends TestCase
             $clients,
             new BindingAuthorization(),
             new InMemoryPendingBindings(),
+            $this->panel ?? new InMemoryPanelZone(),
         );
     }
 
