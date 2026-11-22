@@ -9,13 +9,22 @@ use PleskExt\DnsProviders\Domain\AaaaRecord;
 use PleskExt\DnsProviders\Domain\Actor;
 use PleskExt\DnsProviders\Domain\ARecord;
 use PleskExt\DnsProviders\Domain\BindingStatus;
+use PleskExt\DnsProviders\Domain\CaaRecord;
 use PleskExt\DnsProviders\Domain\CnameRecord;
 use PleskExt\DnsProviders\Domain\ConnectionId;
 use PleskExt\DnsProviders\Domain\DomainBinding;
 use PleskExt\DnsProviders\Domain\DomainId;
+use PleskExt\DnsProviders\Domain\DsRecord;
+use PleskExt\DnsProviders\Domain\HttpsRecord;
+use PleskExt\DnsProviders\Domain\MxRecord;
+use PleskExt\DnsProviders\Domain\NsRecord;
 use PleskExt\DnsProviders\Domain\PendingBinding;
 use PleskExt\DnsProviders\Domain\ProxyHost;
+use PleskExt\DnsProviders\Domain\PtrRecord;
 use PleskExt\DnsProviders\Domain\Record;
+use PleskExt\DnsProviders\Domain\SrvRecord;
+use PleskExt\DnsProviders\Domain\TlsaRecord;
+use PleskExt\DnsProviders\Domain\TxtRecord;
 use PleskExt\DnsProviders\Domain\ZoneImportPlan;
 use PleskExt\DnsProviders\Extension;
 use PleskExt\DnsProviders\Composition\PleskServices;
@@ -760,34 +769,32 @@ final class IndexController extends pm_Controller_Action
         $ttl = fn (Record $record): string => $record->ttl->isAuto()
             ? self::lmsg('ttlAuto')
             : (string) $record->ttl->secondsOr(0);
+        $row = fn (string $change, Record $record, string $note): array => [
+            'change' => self::lmsg($change),
+            'record' => $describe($record),
+            'value' => $this->recordValue($record),
+            'ttl' => $ttl($record),
+            'note' => $note,
+        ];
         $rows = [];
 
         foreach ($plan->toAdd as $record) {
-            $rows[] = ['change' => self::lmsg('importChangeAdd'), 'record' => $describe($record), 'ttl' => $ttl($record), 'note' => ''];
+            $rows[] = $row('importChangeAdd', $record, '');
         }
 
         foreach ($plan->toRemove as $record) {
-            $rows[] = [
-                'change' => self::lmsg('importChangeRemove'),
-                'record' => $describe($record),
-                'ttl' => $ttl($record),
-                'note' => self::lmsg('importNoteRemove'),
-            ];
+            $rows[] = $row('importChangeRemove', $record, self::lmsg('importNoteRemove'));
         }
 
         foreach ($plan->providerChanges as $record) {
-            $rows[] = [
-                'change' => self::lmsg('importChangeProvider'),
-                'record' => $describe($record),
-                'ttl' => $ttl($record),
-                'note' => self::lmsg('importNoteProvider'),
-            ];
+            $rows[] = $row('importChangeProvider', $record, self::lmsg('importNoteProvider'));
         }
 
         foreach ($plan->unsupported as $unsupported) {
             $rows[] = [
                 'change' => self::lmsg('importChangeSkipped'),
                 'record' => $unsupported->recordType . ' ' . $unsupported->name->value,
+                'value' => '',
                 'ttl' => '',
                 'note' => self::lmsg('importNoteSkipped'),
             ];
@@ -797,9 +804,56 @@ final class IndexController extends pm_Controller_Action
         return $this->newList($rows, [
             'change' => ['title' => self::lmsg('importColumnChange'), 'sortable' => false],
             'record' => ['title' => self::lmsg('importColumnRecord'), 'sortable' => false],
+            'value' => ['title' => self::lmsg('importColumnValue'), 'sortable' => false],
             'ttl' => ['title' => self::lmsg('importColumnTtl'), 'sortable' => false],
             'note' => ['title' => self::lmsg('importColumnNote'), 'sortable' => false],
         ], null, null);
+    }
+
+    /**
+     * The value of a record as Plesk shows it, shortened for a table cell.
+     */
+    private function recordValue(Record $record): string
+    {
+        $value = match (true) {
+            $record instanceof ARecord, $record instanceof AaaaRecord => $record->address->value,
+            $record instanceof CnameRecord => $record->target->value,
+            $record instanceof NsRecord => $record->nameserver->value,
+            $record instanceof PtrRecord => $record->target->value,
+            $record instanceof MxRecord => $record->priority . ' ' . $record->exchange->value,
+            $record instanceof TxtRecord => $record->text,
+            $record instanceof SrvRecord => sprintf(
+                '%d %d %d %s',
+                $record->priority,
+                $record->weight,
+                $record->port,
+                $record->target->value,
+            ),
+            $record instanceof CaaRecord => sprintf('%d %s %s', $record->flags, $record->tag->value, $record->value),
+            $record instanceof DsRecord => sprintf(
+                '%d %d %d %s',
+                $record->keyTag,
+                $record->algorithm,
+                $record->digestType,
+                $record->digest,
+            ),
+            $record instanceof TlsaRecord => sprintf(
+                '%d %d %d %s',
+                $record->usage,
+                $record->selector,
+                $record->matchingType,
+                $record->certificate,
+            ),
+            $record instanceof HttpsRecord => trim(sprintf(
+                '%d %s %s',
+                $record->priority,
+                $record->target->value,
+                $record->parameters,
+            )),
+            default => '',
+        };
+
+        return mb_strlen($value, 'UTF-8') > 80 ? mb_substr($value, 0, 79, 'UTF-8') . '…' : $value;
     }
 
     /**
