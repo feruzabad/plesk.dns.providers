@@ -422,6 +422,10 @@ A non-zero backend exit is logged by Plesk, but the local DNS change is still
 committed. Provider synchronization can therefore be recorded as a retryable
 state without blocking Plesk's local DNS operations.
 
+A backend payload command that cannot be read (an unknown command type or an
+invalid zone name) is skipped and logged; the other zones of the payload are
+handled. Before 2026-11-22 one such command dropped the whole payload.
+
 Per-zone synchronization uses `GET_LOCK`/`RELEASE_LOCK` in the Plesk database.
 Each run is recorded in `dns_providers_sync_runs` with trigger, counts, status,
 and error.

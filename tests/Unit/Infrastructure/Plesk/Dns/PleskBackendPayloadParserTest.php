@@ -140,6 +140,28 @@ JSON);
         self::assertSame('192.0.2.10', $ptr->ipAddress);
     }
 
+    public function testSkipsACommandItCannotParseAndKeepsTheOthers(): void
+    {
+        $skipped = [];
+        $payload = $this->parser->parse(
+            <<<'JSON'
+[
+  {"command": "update", "zone": {"name": "bad_zone!name.", "rr": []}},
+  {"command": "explode", "zone": {"name": "example.org.", "rr": []}},
+  "not a command",
+  {"command": "update", "zone": {"name": "example.com.", "rr": []}}
+]
+JSON,
+            static function (\Throwable $exception) use (&$skipped): void {
+                $skipped[] = $exception->getMessage();
+            },
+        );
+
+        self::assertCount(1, $payload);
+        self::assertSame('example.com', $payload->all()[0]->zone?->name->value);
+        self::assertCount(3, $skipped);
+    }
+
     public function testEmptyInputIsAnEmptyPayload(): void
     {
         self::assertTrue($this->parser->parse('')->isEmpty());

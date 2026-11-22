@@ -13,7 +13,12 @@ $input = stream_get_contents(STDIN);
 
 try {
     PleskServices::schema();
-    $payload = (new PleskBackendPayloadParser())->parse($input === false ? '' : $input);
+    $payload = (new PleskBackendPayloadParser())->parse(
+        $input === false ? '' : $input,
+        static function (Throwable $exception): void {
+            PleskLogger::error('A DNS backend command was skipped: ' . $exception->getMessage());
+        },
+    );
     $capture = PleskServices::captureZone();
     $enabled = PleskServices::extensionEnabled();
 

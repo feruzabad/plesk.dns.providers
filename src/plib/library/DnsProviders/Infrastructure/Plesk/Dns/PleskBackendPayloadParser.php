@@ -4,15 +4,22 @@ declare(strict_types=1);
 
 namespace PleskExt\DnsProviders\Infrastructure\Plesk\Dns;
 
+use Closure;
 use InvalidArgumentException;
 use JsonException;
+use Throwable;
+use ValueError;
 
 final class PleskBackendPayloadParser
 {
     /**
+     * One payload can carry several zones. A command that cannot be read is
+     * skipped, so that it does not keep the others from being handled.
+     *
+     * @param (Closure(Throwable): void)|null $onSkipped told about every skipped command
      * @throws JsonException
      */
-    public function parse(string $json): PleskBackendPayload
+    public function parse(string $json, ?Closure $onSkipped = null): PleskBackendPayload
     {
         if (trim($json) === '') {
             return new PleskBackendPayload();
@@ -27,11 +34,18 @@ final class PleskBackendPayloadParser
         $commands = [];
 
         foreach ($decoded as $rawCommand) {
-            if (!is_array($rawCommand)) {
-                throw new InvalidArgumentException('Plesk DNS backend command must be a JSON object.');
-            }
+            try {
+                if (!is_array($rawCommand)) {
+                    throw new InvalidArgumentException('Plesk DNS backend command must be a JSON object.');
+                }
 
-            $commands[] = $this->parseCommand($rawCommand);
+                $commands[] = $this->parseCommand($rawCommand);
+            } catch (InvalidArgumentException|ValueError $exception) {
+                // ValueError: a command type this version does not know.
+                if ($onSkipped !== null) {
+                    $onSkipped($exception);
+                }
+            }
         }
 
         return new PleskBackendPayload(...$commands);
