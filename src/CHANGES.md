@@ -1,4 +1,4 @@
-# Unreleased
+# 0.2.0
 
 * Ask before binding a domain to a zone that already exists at the provider
   when the first synchronization would delete or change records there. The
