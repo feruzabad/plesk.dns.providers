@@ -57,6 +57,11 @@ Observed details:
 - A null MX is written as `-mx '' -mailexchanger . -priority 0`. Plesk
   refuses it while other MX records exist ("Cannot setup NULL MX record while
   another MX records present").
+- A DS record needs the NS record of its name. Without it Plesk's strict zone
+  check rejects the zone file ("DS not at delegation point"): `dnsmng` keeps
+  the previous zone in the name server and logs an error, while the database
+  keeps the change. The import therefore removes a delegation's DS record
+  before its NS record and adds it after.
 - Plesk creates A/AAAA glue records for its own apex nameservers. They cannot
   be deleted while the apex NS records point at them ("Inconsistent zone").
   The import and the reconciliation therefore ignore address records whose

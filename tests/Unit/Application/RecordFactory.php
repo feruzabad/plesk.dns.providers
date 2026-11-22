@@ -6,6 +6,7 @@ namespace PleskExt\DnsProviders\Tests\Unit\Application;
 
 use PleskExt\DnsProviders\Domain\ARecord;
 use PleskExt\DnsProviders\Domain\DomainName;
+use PleskExt\DnsProviders\Domain\DsRecord;
 use PleskExt\DnsProviders\Domain\IpAddress;
 use PleskExt\DnsProviders\Domain\MxRecord;
 use PleskExt\DnsProviders\Domain\NsRecord;
@@ -34,6 +35,11 @@ final class RecordFactory
     public static function ns(string $name, string $nameserver): NsRecord
     {
         return new NsRecord(RecordName::fromString($name), Ttl::auto(), DomainName::fromString($nameserver));
+    }
+
+    public static function ds(string $name): DsRecord
+    {
+        return new DsRecord(RecordName::fromString($name), Ttl::auto(), 12345, 13, 2, str_repeat('0F', 32));
     }
 
     /**

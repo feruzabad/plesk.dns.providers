@@ -168,6 +168,27 @@ final class ImportZoneTest extends TestCase
         self::assertTrue($this->currentBinding()?->proxyWebRecords);
     }
 
+    public function testKeepsADelegationValidWhileRewritingIt(): void
+    {
+        // A DS record is only valid next to an NS record of the same name;
+        // Plesk's zone check rejects the zone in between otherwise.
+        $panel = new InMemoryPanelZone(
+            RecordFactory::ns('old.example.com', 'ns1.example.net'),
+            RecordFactory::ds('old.example.com'),
+        );
+        $provider = [
+            RecordFactory::ds('new.example.com'),
+            RecordFactory::ns('new.example.com', 'ns1.example.net'),
+        ];
+
+        $this->importZone($panel, $provider)->import($this->admin(), DomainId::fromInt(10), $this->connectionId(), false);
+
+        self::assertSame(
+            ['remove DS old.example.com', 'remove NS old.example.com', 'add NS new.example.com', 'add DS new.example.com'],
+            $panel->log,
+        );
+    }
+
     public function testPlanWritesNothingAndListsUnsupportedProviderRecords(): void
     {
         $panel = new InMemoryPanelZone(RecordFactory::a('old.example.com', '203.0.113.1'));

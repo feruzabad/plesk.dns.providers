@@ -27,6 +27,10 @@ at activation.
   shown.
 - Records are written through `plesk bin dns`, so Plesk validates each one. A
   record the utility cannot express exactly is rejected, not approximated.
+  The DS record of a delegation is removed before and added after its NS
+  record, so Plesk's zone stays valid in between. A record the utility
+  cannot find for removal is removed by ID through Plesk's record API.
+  (Amended 2026-11-22.)
 - TTLs are preserved per record.
 - Every host name keeps the proxy state it has at the provider; the states are
   stored with the binding (ADR 0003). The proxy setting chosen for the import

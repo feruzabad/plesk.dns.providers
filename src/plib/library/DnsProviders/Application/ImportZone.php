@@ -16,6 +16,7 @@ use PleskExt\DnsProviders\Domain\ProxyPolicy;
 use PleskExt\DnsProviders\Domain\Record;
 use PleskExt\DnsProviders\Domain\RecordFailure;
 use PleskExt\DnsProviders\Domain\RecordSetDiff;
+use PleskExt\DnsProviders\Domain\RecordType;
 use PleskExt\DnsProviders\Domain\ZoneImportPlan;
 use PleskExt\DnsProviders\Domain\ZoneImportResult;
 use PleskExt\DnsProviders\Port\BindingRepository;
@@ -88,7 +89,7 @@ final readonly class ImportZone
 
         // Remove first: a record to add can conflict with one that has to go,
         // for example a CNAME replacing an A record of the same name.
-        foreach ($plan->toRemove as $record) {
+        foreach (self::dsFirst($plan->toRemove) as $record) {
             if ($this->write($failures, $record, fn () => $this->zoneWriter->remove($domain->name, $record))) {
                 $removed++;
             }
@@ -98,7 +99,7 @@ final readonly class ImportZone
             }
         }
 
-        foreach ($plan->toAdd as $record) {
+        foreach (self::dsLast($plan->toAdd) as $record) {
             if ($this->write($failures, $record, fn () => $this->zoneWriter->add($domain->name, $record))) {
                 $added++;
             }
@@ -244,6 +245,40 @@ final readonly class ImportZone
             $snapshot->unsupported,
             $proxiedByName,
         );
+    }
+
+    /**
+     * A DS record is valid only next to the NS record of its name, and
+     * Plesk's zone check rejects the zone in between. DS records are
+     * therefore removed before and added after the other records.
+     *
+     * @param list<Record> $records
+     * @return list<Record>
+     */
+    private static function dsFirst(array $records): array
+    {
+        return [...self::ofType($records, true), ...self::ofType($records, false)];
+    }
+
+    /**
+     * @param list<Record> $records
+     * @return list<Record>
+     */
+    private static function dsLast(array $records): array
+    {
+        return [...self::ofType($records, false), ...self::ofType($records, true)];
+    }
+
+    /**
+     * @param list<Record> $records
+     * @return list<Record>
+     */
+    private static function ofType(array $records, bool $ds): array
+    {
+        return array_values(array_filter(
+            $records,
+            static fn (Record $record): bool => ($record->type() === RecordType::DS) === $ds,
+        ));
     }
 
     /**
