@@ -1,0 +1,26 @@
+<?php
+$row = fn (string $label, string $value): string => sprintf(
+    '<div class="form-row"><div class="field-name">%s</div><div class="field-value">%s</div></div>',
+    $this->escape($this->lmsg($label)),
+    $this->escape($value),
+);
+?>
+<div class="form-box">
+    <div class="box-area">
+        <div class="content">
+            <div class="content-area">
+                <?= $row('columnLabel', $this->connection->label) ?>
+                <?= $row('columnProvider', $this->connection->providerId->value) ?>
+                <?= $row('columnAccount', $this->connection->externalAccountId?->value ?? '') ?>
+            </div>
+        </div>
+    </div>
+</div>
+
+<?php if ($this->blocking > 0): ?>
+    <p><?= $this->escape($this->lmsg('removeConnectionBlocked', ['count' => (int) $this->blocking])) ?></p>
+    <?= $this->renderSmallTools($this->backTools) ?>
+<?php else: ?>
+    <p><?= $this->escape($this->lmsg('removeConnectionIntro')) ?></p>
+    <?= $this->form ?>
+<?php endif; ?>

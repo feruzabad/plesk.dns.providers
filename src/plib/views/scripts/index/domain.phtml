@@ -1,0 +1,129 @@
+<?php
+// Plesk gives the submit button of every pm_Form_Simple the same element id and
+// attaches its script by that id. With several forms on one page all buttons
+// would be rendered into the first form, so each form gets its own button id.
+$form = static fn (\pm_Form_Simple $form, string $name): string => str_replace(
+    "'btn-send'",
+    "'btn-send-" . $name . "'",
+    (string) $form,
+);
+$row = fn (string $label, string $value): string => sprintf(
+    '<div class="form-row"><div class="field-name">%s</div><div class="field-value">%s</div></div>',
+    $this->escape($this->lmsg($label)),
+    $this->escape($value),
+);
+$section = fn (string $title): string => sprintf(
+    '<div class="title"><div class="title-area"><h3><span>%s</span></h3></div></div>',
+    $this->escape($this->lmsg($title)),
+);
+?>
+<?= $this->renderSmallTools($this->backTools) ?>
+<div class="form-box">
+    <?= $section('sectionBinding') ?>
+    <div class="content">
+        <div class="content-area">
+            <?= $row('fieldPleskDns', $this->lmsg($this->domain->dnsEnabled ? 'enabled' : 'disabled')) ?>
+            <?php if ($this->binding !== null): ?>
+                <?= $row('fieldProviderName', $this->connection?->providerId->value ?? '') ?>
+                <?= $row('fieldConnectionName', $this->connection?->label ?? $this->binding->connectionId->value) ?>
+                <?= $row('fieldProviderZone', $this->binding->zoneName->value) ?>
+                <?= $row('fieldStatus', $this->bindingStatus) ?>
+                <?= $row('fieldProxyState', $this->lmsg($this->binding->proxyWebRecords ? 'yes' : 'no')) ?>
+                <?= $row('fieldLastError', $this->lastError) ?>
+                <?= $row('fieldLastSynced', $this->binding->lastSyncedAt?->format('Y-m-d H:i:s') ?? $this->lmsg('never')) ?>
+            <?php else: ?>
+                <?= $row('fieldStatus', $this->lmsg('notBound')) ?>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+
+<?php if ($this->providerZone !== null): ?>
+    <div class="form-box">
+        <?= $section('sectionProviderZone') ?>
+        <div class="content">
+            <div class="content-area">
+                <?= $row('fieldZoneStatus', $this->providerZone->status->value) ?>
+                <?php if (!$this->providerZone->isActive()): ?>
+                    <p><?= $this->escape($this->lmsg('nameserversIntro')) ?></p>
+                    <ul>
+                        <?php foreach ($this->providerZone->nameservers as $nameserver): ?>
+                            <li><code><?= $this->escape($nameserver->value) ?></code></li>
+                        <?php endforeach; ?>
+                    </ul>
+                    <p><?= $this->escape($this->lmsg('nameserversAfter')) ?></p>
+                <?php else: ?>
+                    <p><?= $this->escape($this->lmsg('providerZoneActive')) ?></p>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+<?php endif; ?>
+
+<?php if ($this->binding !== null && !$this->hosted): ?>
+    <div class="form-box">
+        <?= $section('sectionLeftBehind') ?>
+        <div class="content">
+            <div class="content-area">
+                <p><?= $this->escape($this->lmsg('leftBehindIntro')) ?></p>
+                <?= $form($this->unbindForm, 'unbind') ?>
+            </div>
+        </div>
+    </div>
+<?php elseif ($this->binding === null): ?>
+    <p><?= $this->escape($this->lmsg('domainNotBound')) ?></p>
+    <?php if ($this->replacesPreviousBinding): ?>
+        <p><?= $this->escape($this->lmsg('replacesPrevious')) ?></p>
+    <?php endif; ?>
+    <?php if ($this->creationFailure !== null): ?>
+        <p>
+            <?= $this->escape($this->lmsg('creationFailed', [
+                'date' => $this->creationFailure->failedAt?->format('Y-m-d H:i:s') ?? '',
+            ])) ?>
+        </p>
+        <p><strong><?= $this->escape($this->creationFailureError) ?></strong></p>
+    <?php endif; ?>
+    <p>
+        <a href="<?= $this->escape($this->actionUrl) ?>bind?domain_id=<?= (int) $this->domain->id->value ?>"><?= $this->escape($this->lmsg('toolBind')) ?></a>
+        &nbsp;|&nbsp;
+        <a href="<?= $this->escape($this->actionUrl) ?>import?domain_id=<?= (int) $this->domain->id->value ?>"><?= $this->escape($this->lmsg('toolImport')) ?></a>
+    </p>
+<?php else: ?>
+    <div class="form-box">
+        <?= $section('sectionProxy') ?>
+        <div class="content">
+            <div class="content-area">
+                <p><?= $this->escape($this->lmsg('proxyIntro')) ?></p>
+                <?= $form($this->proxyForm, 'proxy') ?>
+            </div>
+        </div>
+    </div>
+
+    <div class="form-box">
+        <?= $section('sectionSync') ?>
+        <div class="content">
+            <div class="content-area">
+                <?= $form($this->syncForm, 'sync') ?>
+            </div>
+        </div>
+    </div>
+
+    <div class="form-box">
+        <?= $section('sectionRuns') ?>
+        <div class="content">
+            <div class="content-area">
+                <?= $this->renderList($this->runList) ?>
+            </div>
+        </div>
+    </div>
+
+    <div class="form-box">
+        <?= $section('sectionUnbind') ?>
+        <div class="content">
+            <div class="content-area">
+                <p><?= $this->escape($this->lmsg('unbindIntro')) ?></p>
+                <?= $form($this->unbindForm, 'unbind') ?>
+            </div>
+        </div>
+    </div>
+<?php endif; ?>

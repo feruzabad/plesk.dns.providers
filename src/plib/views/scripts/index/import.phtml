@@ -1,0 +1,25 @@
+<?php if (!$this->hasOptions): ?>
+    <p><?= $this->escape($this->lmsg('importUnavailable')) ?></p>
+    <?= $this->renderSmallTools($this->backTools) ?>
+<?php elseif ($this->plan === null): ?>
+    <p><?= $this->escape($this->lmsg('importIntro')) ?></p>
+    <p><?= $this->escape($this->lmsg('importIntroNext')) ?></p>
+    <?php if ($this->form !== null): ?>
+        <?= $this->form ?>
+    <?php endif; ?>
+<?php else: ?>
+    <p>
+        <?= $this->escape($this->lmsg('importPreviewSummary', [
+            'status' => $this->plan->providerZone->status->value,
+            'identical' => (int) $this->plan->alreadyInPanel,
+        ])) ?>
+    </p>
+    <?php if ($this->plan->isInSync() && $this->plan->providerChanges === [] && $this->plan->unsupported->isEmpty()): ?>
+        <p><?= $this->escape($this->lmsg('importNothingToChange')) ?></p>
+    <?php else: ?>
+        <?= $this->renderList($this->list) ?>
+    <?php endif; ?>
+    <p><?= $this->escape($this->lmsg('importPreviewRule')) ?></p>
+    <p><?= $this->escape($this->lmsg('importPreviewBackground')) ?></p>
+    <?= $this->form ?>
+<?php endif; ?>

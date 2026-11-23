@@ -1,0 +1,17 @@
+# 0.1.0
+
+First release.
+
+* Connect DNS provider accounts as an administrator or reseller; credentials
+  are stored encrypted. Cloudflare is the first provider, with user and
+  account API tokens, verified before they are stored.
+* Bind a domain to a provider zone. Every DNS change in Plesk synchronizes the
+  whole zone; the provider's apex name servers stay with the provider. Binding
+  asks before it deletes or changes records of a zone that already exists.
+* Choose the provider in Plesk's Add Domain and Add Subscription forms.
+* Import a zone that already exists at the provider into Plesk.
+* Choose Cloudflare's proxy per host name.
+* A retry task catches up changes that did not reach the provider. While the
+  provider cannot be reached, DNS changes in Plesk do not wait for it.
+* A "Server setup" page enables the custom DNS backend; the domain list warns
+  while DNS changes do not reach the extension.

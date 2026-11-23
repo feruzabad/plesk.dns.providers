@@ -1,0 +1,7 @@
+<?php if (!$this->hasOptions): ?>
+    <p><?= $this->escape($this->lmsg('bindUnavailable')) ?></p>
+    <?= $this->renderSmallTools($this->backTools) ?>
+<?php else: ?>
+    <p><?= $this->escape($this->lmsg('bindIntro')) ?></p>
+    <?= $this->form ?>
+<?php endif; ?>
