@@ -914,7 +914,7 @@ final class IndexController extends pm_Controller_Action
                 'record' => $unsupported->recordType . ' ' . $unsupported->name->value,
                 'panel' => '',
                 'provider' => '',
-                'note' => self::lmsg('compareNoteUnsupported'),
+                'note' => self::lmsg('compareNoteUnsupported', ['reason' => $unsupported->reason]),
             ];
         }
 
