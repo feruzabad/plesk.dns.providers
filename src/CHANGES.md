@@ -1,3 +1,16 @@
+# 0.1.2
+
+* Compare a bound domain with its provider zone: the domain page links to a
+  list of what the next synchronization would create, update, delete, and
+  keep at the provider, without changing anything.
+* The domain page says that records added or changed at the provider are
+  deleted or set back by the next synchronization.
+* TXT records are written to Cloudflare in quotation marks, as its dashboard
+  expects. A synchronization also quotes TXT records written without them;
+  their values do not change.
+* A second provider record with the same value, such as a TXT value stored
+  once quoted and once unquoted, is deleted.
+
 # 0.1.1
 
 * New extension icons.
