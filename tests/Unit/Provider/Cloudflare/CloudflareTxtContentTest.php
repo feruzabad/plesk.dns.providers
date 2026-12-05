@@ -149,6 +149,9 @@ final class CloudflareTxtContentTest extends TestCase
     #[DataProvider('roundTrips')]
     public function testEveryValueSurvivesARoundTrip(string $value): void
     {
-        self::assertSame($value, CloudflareTxtContent::decode(CloudflareTxtContent::encode($value)));
+        $content = CloudflareTxtContent::encode($value);
+
+        self::assertSame($value, CloudflareTxtContent::decode($content));
+        self::assertTrue(CloudflareTxtContent::isQuoted($content), 'What the extension writes is never format drift.');
     }
 }

@@ -596,14 +596,18 @@ final class CloudflareClientTest extends TestCase
 
     public function testLeavesQuotedTxtRecordsOfTheSameValueAlone(): void
     {
-        // Cloudflare serves a long value as several strings of its own split.
+        // Quoted content in another form than the extension writes is left
+        // alone: comparing the text exactly would rewrite such records on
+        // every synchronization. Cloudflare splits long values itself, and
+        // others write escapes or split differently.
         $long = str_repeat('a', 300);
         $client = $this->client([
             $this->response([
                 'success' => true,
                 'result' => [
                     $this->recordPayload('record-spf', 'TXT', 'example.com', '"v=spf1 -all"', 300),
-                    $this->recordPayload('record-dkim', 'TXT', 'mail._domainkey.example.com', '"' . str_repeat('a', 255) . '" "' . str_repeat('a', 45) . '"', 300),
+                    $this->recordPayload('record-dkim', 'TXT', 'mail._domainkey.example.com', '"' . str_repeat('a', 200) . '" "' . str_repeat('a', 100) . '"', 300),
+                    $this->recordPayload('record-dmarc', 'TXT', '_dmarc.example.com', '"v=DMARC1\\059 p=none"', 300),
                 ],
                 'result_info' => ['total_pages' => 1],
             ]),
@@ -612,9 +616,10 @@ final class CloudflareClientTest extends TestCase
         $result = $client->applyRecords($this->zone(), RecordSet::fromRecords(
             $this->txt('example.com', 'v=spf1 -all'),
             $this->txt('mail._domainkey.example.com', $long),
+            $this->txt('_dmarc.example.com', 'v=DMARC1; p=none'),
         ));
 
-        self::assertSame(2, $result->unchanged);
+        self::assertSame(3, $result->unchanged);
         self::assertSame(['GET'], array_map(static fn (RequestInterface $request): string => $request->getMethod(), $this->requests));
     }
 
@@ -700,6 +705,25 @@ final class CloudflareClientTest extends TestCase
         self::assertFalse($result->hasFailures());
         self::assertSame(0, $result->updated);
         self::assertSame(1, $result->unchanged);
+    }
+
+    public function testAnUnquotedTxtRecordWithAnotherTtlIsARealChange(): void
+    {
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-txt', 'TXT', 'example.com', 'v=spf1 -all', 600),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+        ]);
+
+        $plan = $client->planRecords($this->zone(), RecordSet::fromRecords($this->txt('example.com', 'v=spf1 -all')));
+
+        self::assertCount(1, $plan->updates);
+        self::assertFalse($plan->updates[0]->formatOnly, 'Binding must confirm a TTL change.');
+        self::assertSame(1, $plan->replacedCount());
     }
 
     public function testPlansQuotingATxtRecordAsAFormatOnlyUpdate(): void
