@@ -75,6 +75,33 @@ final class CloudflareTxtContentTest extends TestCase
         );
     }
 
+    public function testKeepsAValueUnquotedThatQuotingWouldMakeTooLong(): void
+    {
+        // 4080 bytes: 4096 in wire format when split at 255 bytes, as
+        // Cloudflare splits unquoted content, but 17 strings and 4097 bytes
+        // when the strings must end at a character.
+        $value = str_repeat('ü', 2040);
+
+        self::assertSame($value, CloudflareTxtContent::encode($value, 4096));
+        self::assertSame(4096, CloudflareTxtContent::wireLength($value, 4096));
+        self::assertTrue(CloudflareTxtContent::isQuoted(CloudflareTxtContent::encode($value)));
+    }
+
+    public function testQuotesAValueThatCloudflareWouldChangeUnquotedEvenWhenTooLong(): void
+    {
+        // Unquoted, Cloudflare would trim the spaces.
+        $value = '  ' . str_repeat('ü', 2039);
+
+        self::assertTrue(CloudflareTxtContent::isQuoted(CloudflareTxtContent::encode($value, 4096)));
+        self::assertSame(4097, CloudflareTxtContent::wireLength($value, 4096));
+    }
+
+    public function testMeasuresAQuotedValueByItsStrings(): void
+    {
+        self::assertSame(301, CloudflareTxtContent::wireLength(str_repeat('a', 299), 4096));
+        self::assertSame(1, CloudflareTxtContent::wireLength('', 4096));
+    }
+
     public function testDoesNotSplitAMultibyteCharacter(): void
     {
         // 200 * 2 bytes: the first string ends after the 127th "ü".

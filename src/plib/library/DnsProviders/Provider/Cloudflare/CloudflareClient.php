@@ -8,6 +8,7 @@ use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Exception\GuzzleException;
 use InvalidArgumentException;
 use PleskExt\DnsProviders\Domain\AaaaRecord;
+use PleskExt\DnsProviders\Domain\Exception\RecordTooLong;
 use PleskExt\DnsProviders\Domain\ApplyResult;
 use PleskExt\DnsProviders\Domain\ARecord;
 use PleskExt\DnsProviders\Domain\KeptReason;
@@ -30,6 +31,7 @@ use PleskExt\DnsProviders\Domain\RecordType;
 use PleskExt\DnsProviders\Domain\RecordUpdate;
 use PleskExt\DnsProviders\Domain\Secret;
 use PleskExt\DnsProviders\Domain\Ttl;
+use PleskExt\DnsProviders\Domain\TxtRecord;
 use PleskExt\DnsProviders\Domain\UnsupportedRecord;
 use PleskExt\DnsProviders\Domain\UnsupportedRecordCollection;
 use PleskExt\DnsProviders\Domain\ZoneName;
@@ -254,6 +256,7 @@ final class CloudflareClient implements ProviderClient
         $created = 0;
         $updated = 0;
         $deleted = 0;
+        $unchanged = $plan['unchanged'];
 
         foreach ($plan['deletions'] as $raw) {
             try {
@@ -264,11 +267,18 @@ final class CloudflareClient implements ProviderClient
             }
         }
 
-        foreach ($plan['updates'] as [$existing, $record]) {
+        foreach ($plan['updates'] as [$existing, $record, $formatOnly]) {
             try {
                 $this->updateRecord($zone, $existing->id, $record);
                 $updated++;
             } catch (ProviderException $exception) {
+                if ($formatOnly && $this->isRecordFailure($exception)) {
+                    // The provider has the right value in an old notation;
+                    // that is no failure of the synchronization.
+                    $unchanged++;
+                    continue;
+                }
+
                 $this->recordFailure($exception, $record, $failures);
             }
         }
@@ -286,7 +296,7 @@ final class CloudflareClient implements ProviderClient
             $created,
             $updated,
             $deleted,
-            $plan['unchanged'],
+            $unchanged,
             new RecordFailureCollection(...$failures),
         );
     }
@@ -397,6 +407,7 @@ final class CloudflareClient implements ProviderClient
 
             try {
                 $this->capabilities()->validateRecord($record);
+                $this->validateTxtLength($record);
             } catch (InvalidArgumentException $exception) {
                 $failures[] = new RecordFailure($record, $exception->getMessage(), false);
                 $rejectedSlots[$this->slot($record)] = true;
@@ -615,17 +626,43 @@ final class CloudflareClient implements ProviderClient
      */
     private function recordFailure(ProviderException $exception, Record $record, array &$failures): void
     {
-        if (
+        if (!$this->isRecordFailure($exception)) {
+            throw $exception;
+        }
+
+        $failures[] = new RecordFailure($record, $exception->getMessage(), false);
+    }
+
+    /**
+     * Whether the provider refused this record, rather than the request as a
+     * whole failing.
+     */
+    private function isRecordFailure(ProviderException $exception): bool
+    {
+        return !(
             $exception instanceof AuthenticationFailed
             || $exception instanceof AccessDenied
             || $exception instanceof RateLimited
             || $exception instanceof ProviderUnavailable
             || $exception->retryable
-        ) {
-            throw $exception;
+        );
+    }
+
+    /**
+     * The record model measures a TXT value in strings of 255 bytes; quoted
+     * strings end at a character and can need one more.
+     */
+    private function validateTxtLength(Record $record): void
+    {
+        if (!$record instanceof TxtRecord) {
+            return;
         }
 
-        $failures[] = new RecordFailure($record, $exception->getMessage(), false);
+        $wireLength = CloudflareTxtContent::wireLength($record->text, CloudflareCapabilities::MAX_TXT_WIRE_LENGTH);
+
+        if ($wireLength > CloudflareCapabilities::MAX_TXT_WIRE_LENGTH) {
+            throw RecordTooLong::txt($wireLength, CloudflareCapabilities::MAX_TXT_WIRE_LENGTH, $this->providerId());
+        }
     }
 
     private function hasNextPage(CloudflareResponse $response, int $nextPage): bool

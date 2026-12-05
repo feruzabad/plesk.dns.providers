@@ -660,6 +660,48 @@ final class CloudflareClientTest extends TestCase
         self::assertSame('/client/v4/zones/zone-1/dns_records/record-unquoted', $this->requests[2]->getUri()->getPath());
     }
 
+    public function testRefusesATxtValueThatIsTooLongAsItWouldBeWritten(): void
+    {
+        $client = $this->client([
+            $this->response(['success' => true, 'result' => [], 'result_info' => ['total_pages' => 1]]),
+        ]);
+
+        // Within 4096 bytes split at 255 bytes, but the leading spaces need
+        // quotes, and quoted strings end at a character: 4097 bytes.
+        $result = $client->applyRecords($this->zone(), RecordSet::fromRecords(
+            $this->txt('example.com', '  ' . str_repeat('ü', 2039)),
+        ));
+
+        self::assertSame(0, $result->created);
+        self::assertCount(1, $result->failures);
+        self::assertStringContainsString('4097', $result->failures->all()[0]->reason);
+        self::assertSame(['GET'], array_map(static fn (RequestInterface $request): string => $request->getMethod(), $this->requests));
+    }
+
+    public function testARefusedQuotingLeavesTheRecordAsItIs(): void
+    {
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-txt', 'TXT', 'example.com', 'v=spf1 -all', 300),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+            $this->response([
+                'success' => false,
+                'errors' => [['code' => 9999, 'message' => 'Refused for a reason of its own.']],
+            ], 400),
+        ]);
+
+        $result = $client->applyRecords($this->zone(), RecordSet::fromRecords($this->txt('example.com', 'v=spf1 -all')));
+
+        // The value at the provider is right; only its notation is old.
+        self::assertFalse($result->hasFailures());
+        self::assertSame(0, $result->updated);
+        self::assertSame(1, $result->unchanged);
+    }
+
     public function testPlansQuotingATxtRecordAsAFormatOnlyUpdate(): void
     {
         $client = $this->client([

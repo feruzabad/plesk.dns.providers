@@ -57,7 +57,9 @@ final class CloudflareRecordMapper
                 'content' => $record->exchange->value,
                 'priority' => $record->priority,
             ],
-            $record instanceof TxtRecord => $payload + ['content' => CloudflareTxtContent::encode($record->text)],
+            $record instanceof TxtRecord => $payload + [
+                'content' => CloudflareTxtContent::encode($record->text, CloudflareCapabilities::MAX_TXT_WIRE_LENGTH),
+            ],
             $record instanceof SrvRecord => $payload + ['data' => [
                 'priority' => $record->priority,
                 'weight' => $record->weight,
@@ -155,7 +157,7 @@ final class CloudflareRecordMapper
     /**
      * Whether a stored record is in a notation the extension no longer
      * writes: TXT content without quotes, which the Cloudflare dashboard
-     * flags.
+     * flags, unless the extension writes that value unquoted too.
      *
      * @param array<string, mixed> $payload
      */
@@ -163,9 +165,12 @@ final class CloudflareRecordMapper
     {
         $content = $payload['content'] ?? null;
 
+        // Unquoted content is its own value.
         return ($payload['type'] ?? null) === RecordType::TXT->value
             && is_string($content)
-            && !CloudflareTxtContent::isQuoted($content);
+            && $content !== ''
+            && !CloudflareTxtContent::isQuoted($content)
+            && CloudflareTxtContent::encode($content, CloudflareCapabilities::MAX_TXT_WIRE_LENGTH) !== $content;
     }
 
     /**
