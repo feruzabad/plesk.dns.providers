@@ -65,13 +65,18 @@ Plesk record types are taken from the Plesk 18.0.82 `dns_recs` schema.
     (`"part1" "part2"` is one value, `part1part2`) and escapes (`\"`, `\\`).
     A quoted string longer than 255 bytes is split into several quoted
     strings, and decimal escapes (`\098`) are decoded.
-  - The Cloudflare dashboard writes TXT content quoted (`"v=spf1 -all"`).
-  - The extension reads a sequence of quoted strings as its value and writes
-    a value quoted, in strings of at most 255 bytes, only when Cloudflare
-    would change it unquoted: leading or trailing whitespace, or a leading
-    quote. Taken literally, quoted content would keep a zone with
-    dashboard-made TXT records from being imported, and a value with
-    surrounding spaces would be rewritten on every synchronization.
+  - The Cloudflare dashboard writes TXT content quoted (`"v=spf1 -all"`), and
+    shows a notice on unquoted content: "The content field of TXT records
+    must be in quotation marks. Cloudflare may add quotation marks on your
+    behalf, which will not affect how the record works."
+  - The extension reads a sequence of quoted strings as its value, and reads
+    unquoted content as the value itself. It always writes a value quoted, in
+    strings of at most 255 bytes. Taken literally, quoted content would keep
+    a zone with dashboard-made TXT records from being imported, and a value
+    with surrounding spaces would be rewritten on every synchronization.
+  - Records that 0.1.1 and earlier wrote unquoted keep the notice until their
+    value changes: the comparison uses the value, so a synchronization does
+    not rewrite them only to add quotes.
 - TXT content is limited to 4096 bytes in wire format, error `9015` "Record
   content exceeds the allowed length of 4096 wire format bytes": 4080
   one-byte characters (16 strings with a length byte each). The extension's

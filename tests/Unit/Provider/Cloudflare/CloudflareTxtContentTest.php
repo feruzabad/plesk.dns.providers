@@ -50,8 +50,9 @@ final class CloudflareTxtContentTest extends TestCase
      */
     public static function values(): iterable
     {
-        yield 'plain value stays unquoted' => ['v=spf1 -all', 'v=spf1 -all'];
-        yield 'inner quote stays unquoted' => ['a"b', 'a"b'];
+        yield 'plain value is quoted' => ['v=spf1 -all', '"v=spf1 -all"'];
+        yield 'inner quote is escaped' => ['a"b', '"a\\"b"'];
+        yield 'empty value is an empty string' => ['', '""'];
         yield 'leading and trailing spaces are quoted' => ['  padded  ', '"  padded  "'];
         yield 'trailing tab is quoted' => ["value\t", "\"value\t\""];
         yield 'quotes and backslashes are escaped' => [' a"b\c', '" a\"b\\\\c"'];
@@ -64,23 +65,23 @@ final class CloudflareTxtContentTest extends TestCase
         self::assertSame($content, CloudflareTxtContent::encode($value));
     }
 
-    public function testSplitsAQuotedValueInto255ByteStrings(): void
+    public function testSplitsAValueInto255ByteStrings(): void
     {
-        $value = ' ' . str_repeat('a', 299);
+        $value = str_repeat('a', 300);
 
         self::assertSame(
-            '" ' . str_repeat('a', 254) . '" "' . str_repeat('a', 45) . '"',
+            '"' . str_repeat('a', 255) . '" "' . str_repeat('a', 45) . '"',
             CloudflareTxtContent::encode($value),
         );
     }
 
     public function testDoesNotSplitAMultibyteCharacter(): void
     {
-        // 1 + 200 * 2 bytes: the first string ends after the 127th "ü".
-        $value = ' ' . str_repeat('ü', 200);
+        // 200 * 2 bytes: the first string ends after the 127th "ü".
+        $value = str_repeat('ü', 200);
 
         self::assertSame(
-            '" ' . str_repeat('ü', 127) . '" "' . str_repeat('ü', 73) . '"',
+            '"' . str_repeat('ü', 127) . '" "' . str_repeat('ü', 73) . '"',
             CloudflareTxtContent::encode($value),
         );
     }
@@ -91,6 +92,8 @@ final class CloudflareTxtContentTest extends TestCase
     public static function roundTrips(): iterable
     {
         yield 'plain' => ['v=DKIM1; k=rsa; p=MIIBIjANBg'];
+        yield 'empty' => [''];
+        yield 'looks quoted' => ['"one" "two"'];
         yield 'padded' => ['  spaced  value  '];
         yield 'long padded' => [' ' . str_repeat('x', 600) . ' '];
         yield 'escapes' => [' quote " and backslash \ '];

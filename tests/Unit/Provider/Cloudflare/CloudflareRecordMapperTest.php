@@ -136,6 +136,14 @@ final class CloudflareRecordMapperTest extends TestCase
         self::assertSame('v=spf1 -all', $mapped->text);
     }
 
+    public function testQuotesATxtValue(): void
+    {
+        // Unquoted TXT content gets a notice in the Cloudflare dashboard.
+        $record = new TxtRecord(RecordName::fromString('_dmarc.example.com'), Ttl::auto(), 'v=DMARC1; p=none');
+
+        self::assertSame('"v=DMARC1; p=none"', $this->mapper->toPayload($record)['content']);
+    }
+
     public function testQuotesATxtValueCloudflareWouldTrim(): void
     {
         $record = new TxtRecord(RecordName::fromString('_padded.example.com'), Ttl::auto(), '  padded  ');

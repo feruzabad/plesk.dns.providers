@@ -28,15 +28,12 @@ final class CloudflareTxtContent
     }
 
     /**
-     * Content that Cloudflare stores without changing the value. A value it
-     * would trim, or would read as quoted strings, is written quoted.
+     * Content that Cloudflare stores without changing the value: always
+     * quoted, as its dashboard writes it. Unquoted content gets a dashboard
+     * notice that TXT content must be quoted, and loses surrounding spaces.
      */
     public static function encode(string $value): string
     {
-        if ($value !== '' && $value === trim($value) && !str_starts_with($value, '"')) {
-            return $value;
-        }
-
         $strings = [];
 
         foreach (self::chunks($value) as $chunk) {
