@@ -104,9 +104,12 @@ $section = fn (string $title): string => sprintf(
         <div class="content">
             <div class="content-area">
                 <p><?= $this->escape($this->lmsg('syncIntro')) ?></p>
-                <p>
-                    <a href="<?= $this->escape($this->actionUrl) ?>compare?id=<?= (int) $this->domain->id->value ?>"><?= $this->escape($this->lmsg('compareLink')) ?></a>
-                </p>
+                <p><?= $this->escape($this->lmsg('compareHint')) ?></p>
+                <?php // A plain GET form: the comparison only reads, and Plesk's own forms post. ?>
+                <form method="get" action="<?= $this->escape($this->actionUrl) ?>compare">
+                    <input type="hidden" name="id" value="<?= (int) $this->domain->id->value ?>">
+                    <p><button type="submit" class="btn"><?= $this->escape($this->lmsg('compareButton')) ?></button></p>
+                </form>
                 <?= $form($this->syncForm, 'sync') ?>
             </div>
         </div>
