@@ -359,6 +359,10 @@ final class CloudflareClient implements ProviderClient
         $failures = [];
         $unchanged = 0;
         $kept = [];
+        // Further live records with the value of a record in $current, such
+        // as a TXT value stored once quoted and once unquoted.
+        /** @var list<CloudflareDnsRecord> $twins */
+        $twins = [];
 
         foreach ($listing->records as $raw) {
             $managedBecause = $this->providerManagedReason($zone, $raw->record, $nameserverNames);
@@ -368,7 +372,22 @@ final class CloudflareClient implements ProviderClient
                 continue;
             }
 
-            $current[$raw->record->identityKey()] = $raw;
+            $identity = $raw->record->identityKey();
+            $first = $current[$identity] ?? null;
+
+            if ($first === null) {
+                $current[$identity] = $raw;
+                continue;
+            }
+
+            // One record stands for the value; the one in the current
+            // notation is preferred, so that nothing has to be rewritten.
+            if ($first->formatDrift && !$raw->formatDrift) {
+                $current[$identity] = $raw;
+                $twins[] = $first;
+            } else {
+                $twins[] = $raw;
+            }
         }
 
         foreach ($desired as $record) {
@@ -403,6 +422,17 @@ final class CloudflareClient implements ProviderClient
                 continue;
             }
 
+            if (array_key_exists($this->slot($raw->record), $rejectedSlots)) {
+                $kept[] = new KeptRecord($raw->record, KeptReason::PanelRecordNotSynchronized);
+                continue;
+            }
+
+            $obsolete[$this->slot($raw->record)][] = $raw;
+        }
+
+        // A twin is surplus whatever Plesk has: it goes like an obsolete
+        // record, unless its type and name are kept.
+        foreach ($twins as $raw) {
             if (array_key_exists($this->slot($raw->record), $rejectedSlots)) {
                 $kept[] = new KeptRecord($raw->record, KeptReason::PanelRecordNotSynchronized);
                 continue;

@@ -11,6 +11,7 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use PleskExt\DnsProviders\Domain\ARecord;
 use PleskExt\DnsProviders\Domain\CnameRecord;
@@ -615,6 +616,48 @@ final class CloudflareClientTest extends TestCase
 
         self::assertSame(2, $result->unchanged);
         self::assertSame(['GET'], array_map(static fn (RequestInterface $request): string => $request->getMethod(), $this->requests));
+    }
+
+    /**
+     * @return iterable<string, array{list<string>}>
+     */
+    public static function listingOrders(): iterable
+    {
+        yield 'quoted first' => [['"v=spf1 -all"', 'v=spf1 -all']];
+        yield 'unquoted first' => [['v=spf1 -all', '"v=spf1 -all"']];
+    }
+
+    /**
+     * @param list<string> $contents
+     */
+    #[DataProvider('listingOrders')]
+    public function testDeletesTheUnquotedTwinOfAQuotedTxtRecord(array $contents): void
+    {
+        $records = [];
+
+        foreach ($contents as $content) {
+            $records[] = $this->recordPayload($content[0] === '"' ? 'record-quoted' : 'record-unquoted', 'TXT', 'example.com', $content, 300);
+        }
+
+        $responses = [
+            $this->response(['success' => true, 'result' => $records, 'result_info' => ['total_pages' => 1]]),
+            $this->response(['success' => true, 'result' => ['id' => 'record-unquoted']]),
+        ];
+        $desired = RecordSet::fromRecords($this->txt('example.com', 'v=spf1 -all'));
+
+        $plan = $this->client([$responses[0]])->planRecords($this->zone(), $desired);
+
+        self::assertSame(1, $plan->unchanged);
+        self::assertSame([], $plan->updates);
+        self::assertCount(1, $plan->deletions);
+
+        $result = $this->client($responses)->applyRecords($this->zone(), $desired);
+
+        self::assertSame(1, $result->unchanged);
+        self::assertSame(1, $result->deleted);
+        // The plan read the zone once; the synchronization reads and deletes.
+        self::assertSame(['GET', 'GET', 'DELETE'], array_map(static fn (RequestInterface $request): string => $request->getMethod(), $this->requests));
+        self::assertSame('/client/v4/zones/zone-1/dns_records/record-unquoted', $this->requests[2]->getUri()->getPath());
     }
 
     public function testPlansQuotingATxtRecordAsAFormatOnlyUpdate(): void
