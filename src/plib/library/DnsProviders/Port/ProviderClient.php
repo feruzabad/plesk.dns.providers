@@ -11,6 +11,7 @@ use PleskExt\DnsProviders\Domain\ProviderCapabilities;
 use PleskExt\DnsProviders\Domain\ProviderId;
 use PleskExt\DnsProviders\Domain\ProviderZone;
 use PleskExt\DnsProviders\Domain\ProviderZoneCollection;
+use PleskExt\DnsProviders\Domain\RecordPlan;
 use PleskExt\DnsProviders\Domain\RecordSet;
 use PleskExt\DnsProviders\Domain\UnsupportedRecordCollection;
 use PleskExt\DnsProviders\Domain\ZoneName;
@@ -58,7 +59,8 @@ interface ProviderClient
     /**
      * What applyRecords would do with the same arguments, without changing
      * the zone: the records it would create, update, delete, and keep, and
-     * the desired records it would refuse.
+     * the desired records it would refuse. The plan does not carry the
+     * unreadable panel records; the caller adds them.
      *
      * @param list<string> $nameserverHosts host names of the panel's own apex name servers
      * @param UnsupportedRecordCollection|null $unreadable records of the panel zone that could not be read
@@ -68,5 +70,5 @@ interface ProviderClient
         RecordSet $desired,
         array $nameserverHosts = [],
         ?UnsupportedRecordCollection $unreadable = null,
-    ): ApplyResult;
+    ): RecordPlan;
 }

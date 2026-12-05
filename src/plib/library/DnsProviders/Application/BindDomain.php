@@ -204,6 +204,6 @@ final readonly class BindDomain
             $panel->unreadable,
         );
 
-        return $plan->updated + $plan->deleted;
+        return $plan->replacedCount();
     }
 }

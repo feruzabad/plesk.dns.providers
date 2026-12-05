@@ -10,6 +10,8 @@ use InvalidArgumentException;
 use PleskExt\DnsProviders\Domain\AaaaRecord;
 use PleskExt\DnsProviders\Domain\ApplyResult;
 use PleskExt\DnsProviders\Domain\ARecord;
+use PleskExt\DnsProviders\Domain\KeptReason;
+use PleskExt\DnsProviders\Domain\KeptRecord;
 use PleskExt\DnsProviders\Domain\NsRecord;
 use PleskExt\DnsProviders\Domain\ProviderAccount;
 use PleskExt\DnsProviders\Domain\ProviderAccountCollection;
@@ -22,8 +24,10 @@ use PleskExt\DnsProviders\Domain\Record;
 use PleskExt\DnsProviders\Domain\RecordFailure;
 use PleskExt\DnsProviders\Domain\RecordFailureCollection;
 use PleskExt\DnsProviders\Domain\RecordName;
+use PleskExt\DnsProviders\Domain\RecordPlan;
 use PleskExt\DnsProviders\Domain\RecordSet;
 use PleskExt\DnsProviders\Domain\RecordType;
+use PleskExt\DnsProviders\Domain\RecordUpdate;
 use PleskExt\DnsProviders\Domain\Secret;
 use PleskExt\DnsProviders\Domain\Ttl;
 use PleskExt\DnsProviders\Domain\UnsupportedRecord;
@@ -292,15 +296,20 @@ final class CloudflareClient implements ProviderClient
         RecordSet $desired,
         array $nameserverHosts = [],
         ?UnsupportedRecordCollection $unreadable = null,
-    ): ApplyResult {
+    ): RecordPlan {
         $plan = $this->plan($zone, $desired, $nameserverHosts, $unreadable);
 
-        return new ApplyResult(
-            count($plan['creates']),
-            count($plan['updates']),
-            count($plan['deletions']),
+        return new RecordPlan(
+            $plan['creates'],
+            array_map(
+                static fn (array $update): RecordUpdate => new RecordUpdate($update[0]->record, $update[1]),
+                $plan['updates'],
+            ),
+            array_map(static fn (CloudflareDnsRecord $raw): Record => $raw->record, $plan['deletions']),
             $plan['unchanged'],
             new RecordFailureCollection(...$plan['failures']),
+            $plan['kept'],
+            $plan['unsupported'],
         );
     }
 
@@ -315,6 +324,8 @@ final class CloudflareClient implements ProviderClient
      *     creates: list<Record>,
      *     unchanged: int,
      *     failures: list<RecordFailure>,
+     *     kept: list<KeptRecord>,
+     *     unsupported: UnsupportedRecordCollection,
      * }
      */
     private function plan(
@@ -347,9 +358,13 @@ final class CloudflareClient implements ProviderClient
 
         $failures = [];
         $unchanged = 0;
+        $kept = [];
 
         foreach ($listing->records as $raw) {
-            if ($this->isProviderManaged($zone, $raw->record, $nameserverNames)) {
+            $managedBecause = $this->providerManagedReason($zone, $raw->record, $nameserverNames);
+
+            if ($managedBecause !== null) {
+                $kept[] = new KeptRecord($raw->record, $managedBecause);
                 continue;
             }
 
@@ -357,7 +372,7 @@ final class CloudflareClient implements ProviderClient
         }
 
         foreach ($desired as $record) {
-            if ($this->isProviderManaged($zone, $record, $nameserverNames)) {
+            if ($this->providerManagedReason($zone, $record, $nameserverNames) !== null) {
                 continue;
             }
 
@@ -384,10 +399,12 @@ final class CloudflareClient implements ProviderClient
         $obsolete = [];
 
         foreach ($current as $identity => $raw) {
-            if (
-                array_key_exists($identity, $desiredByIdentity)
-                || array_key_exists($this->slot($raw->record), $rejectedSlots)
-            ) {
+            if (array_key_exists($identity, $desiredByIdentity)) {
+                continue;
+            }
+
+            if (array_key_exists($this->slot($raw->record), $rejectedSlots)) {
+                $kept[] = new KeptRecord($raw->record, KeptReason::PanelRecordNotSynchronized);
                 continue;
             }
 
@@ -442,6 +459,8 @@ final class CloudflareClient implements ProviderClient
             ],
             'unchanged' => $unchanged,
             'failures' => $failures,
+            'kept' => $kept,
+            'unsupported' => $listing->unsupported,
         ];
     }
 
@@ -539,16 +558,21 @@ final class CloudflareClient implements ProviderClient
     }
 
     /**
+     * Why the provider keeps the record, or null when it is synchronized.
+     *
      * @param list<string> $nameservers the provider's apex name servers and the panel's name-server host names
      */
-    private function isProviderManaged(ProviderZone $zone, Record $record, array $nameservers): bool
+    private function providerManagedReason(ProviderZone $zone, Record $record, array $nameservers): ?KeptReason
     {
         if ($record->type() === RecordType::NS && $zone->name->isApexOf($record->name)) {
-            return true;
+            return KeptReason::ProviderNameserver;
         }
 
-        return ($record instanceof ARecord || $record instanceof AaaaRecord)
-            && in_array($record->name->value, $nameservers, true);
+        if (($record instanceof ARecord || $record instanceof AaaaRecord) && in_array($record->name->value, $nameservers, true)) {
+            return KeptReason::NameserverAddress;
+        }
+
+        return null;
     }
 
     /**

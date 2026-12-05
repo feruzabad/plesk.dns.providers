@@ -17,6 +17,8 @@ use PleskExt\DnsProviders\Domain\CnameRecord;
 use PleskExt\DnsProviders\Domain\DomainName;
 use PleskExt\DnsProviders\Domain\DsRecord;
 use PleskExt\DnsProviders\Domain\IpAddress;
+use PleskExt\DnsProviders\Domain\KeptReason;
+use PleskExt\DnsProviders\Domain\KeptRecord;
 use PleskExt\DnsProviders\Domain\NameserverSet;
 use PleskExt\DnsProviders\Domain\NsRecord;
 use PleskExt\DnsProviders\Domain\ProviderAccountId;
@@ -527,10 +529,16 @@ final class CloudflareClientTest extends TestCase
 
         $plan = $client->planRecords($this->zone(), $desired);
 
-        self::assertSame(1, $plan->created);
-        self::assertSame(1, $plan->updated);
-        self::assertSame(1, $plan->deleted);
+        self::assertCount(1, $plan->creates);
+        self::assertSame('alias.example.com', $plan->creates[0]->name->value);
+        self::assertCount(1, $plan->updates);
+        self::assertSame(300, $plan->updates[0]->current->ttl->seconds);
+        self::assertSame(600, $plan->updates[0]->desired->ttl->seconds);
+        self::assertFalse($plan->updates[0]->formatOnly);
+        self::assertCount(1, $plan->deletions);
+        self::assertSame('_dmarc.example.com', $plan->deletions[0]->name->value);
         self::assertSame(0, $plan->unchanged);
+        self::assertSame(2, $plan->replacedCount());
         self::assertSame(
             ['GET'],
             array_map(static fn (RequestInterface $request): string => $request->getMethod(), $this->requests),
@@ -557,7 +565,46 @@ final class CloudflareClientTest extends TestCase
         )));
 
         self::assertSame(1, $plan->unchanged);
-        self::assertSame(0, $plan->updated);
+        self::assertSame([], $plan->updates);
+    }
+
+    public function testPlansWhatTheSynchronizationLeavesAlone(): void
+    {
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-ns', 'NS', 'example.com', 'kristin.ns.cloudflare.com', 86400),
+                    $this->recordPayload('record-ns1', 'A', 'ns1.example.com', '198.51.100.7', 300),
+                    $this->recordPayload('record-txt', 'TXT', '_dkim.example.com', '"v=DKIM1; p=old"', 300),
+                    $this->recordPayload('record-sshfp', 'SSHFP', 'host.example.com', '1 1 abcdef', 300),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+        ]);
+
+        $unreadable = new UnsupportedRecordCollection(new UnsupportedRecord(
+            RecordName::fromString('_dkim.example.com'),
+            'TXT',
+            'The value cannot be read.',
+        ));
+
+        $plan = $client->planRecords($this->zone(), RecordSet::fromRecords(), ['ns1.example.com'], $unreadable);
+
+        self::assertTrue($plan->isInSync());
+        self::assertSame(
+            [
+                ['NS', 'example.com', KeptReason::ProviderNameserver],
+                ['A', 'ns1.example.com', KeptReason::NameserverAddress],
+                ['TXT', '_dkim.example.com', KeptReason::PanelRecordNotSynchronized],
+            ],
+            array_map(
+                static fn (KeptRecord $kept): array => [$kept->record->type()->value, $kept->record->name->value, $kept->reason],
+                $plan->kept,
+            ),
+        );
+        self::assertCount(1, $plan->unsupported);
+        self::assertSame('SSHFP', $plan->unsupported->all()[0]->recordType);
     }
 
     public function testKeepsLiveRecordsOfAPanelRecordThatCannotBeRead(): void
