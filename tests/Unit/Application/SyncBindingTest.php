@@ -36,6 +36,7 @@ use PleskExt\DnsProviders\Domain\ProviderZoneId;
 use PleskExt\DnsProviders\Domain\ProxyPolicy;
 use PleskExt\DnsProviders\Domain\RecordFailure;
 use PleskExt\DnsProviders\Domain\RecordFailureCollection;
+use PleskExt\DnsProviders\Domain\Record;
 use PleskExt\DnsProviders\Domain\RecordName;
 use PleskExt\DnsProviders\Domain\RecordPlan;
 use PleskExt\DnsProviders\Domain\RecordSet;
@@ -101,6 +102,18 @@ final class SyncBindingTest extends TestCase
 
     /** How often the provider was asked for the zone. */
     private int $lookups = 0;
+
+    /** Whether Plesk serves DNS for the domain. */
+    private bool $dnsEnabled = true;
+
+    /** The account that owns the connection. */
+    private int $connectionOwner = self::ADMIN;
+
+    /** Records of the panel zone. */
+    private ?RecordSet $panelRecords = null;
+
+    /** @var array{desired: RecordSet, nameserverHosts: list<string>}|null what the last plan was asked for */
+    private ?array $planned = null;
 
     /** Whether the provider still has the bound zone. */
     private bool $providerZoneExists = true;
@@ -408,6 +421,14 @@ final class SyncBindingTest extends TestCase
             'TXT',
             'The value is too long.',
         ));
+        // Plesk's own name servers and their address records stay out, as
+        // in a synchronization.
+        $this->panelRecords = RecordSet::fromRecords(
+            RecordFactory::a('www.example.com', '192.0.2.10'),
+            RecordFactory::ns('example.com', 'ns1.example.com'),
+            RecordFactory::a('ns1.example.com', '192.0.2.1'),
+        );
+        $this->bindings->save($this->stored()->withProxy(true));
         $this->whileLocking = static function (): void {
             self::fail('A comparison only reads; it does not wait for the zone lock.');
         };
@@ -416,7 +437,13 @@ final class SyncBindingTest extends TestCase
 
         self::assertSame(1, $this->passedUnreadable?->count(), 'The provider must keep the live records of that name.');
         self::assertSame(1, $plan->unreadable->count(), 'The page shows what cannot be synchronized.');
-        self::assertSame([$this->stored()->proxyWebRecords], $this->proxyDefaults, 'The binding\'s proxy default applies.');
+        self::assertSame([true], $this->proxyDefaults, 'The binding\'s proxy default applies.');
+        self::assertNotNull($this->planned);
+        self::assertSame(
+            ['www.example.com'],
+            array_map(static fn (Record $record): string => $record->name->value, $this->planned['desired']->all()),
+        );
+        self::assertSame(['ns1.example.com'], $this->planned['nameserverHosts']);
         self::assertSame(0, $this->applied);
         self::assertSame([], $this->runs);
         self::assertSame('earlier failure', $this->stored()->lastError);
@@ -450,6 +477,49 @@ final class SyncBindingTest extends TestCase
         self::assertSame(0, $this->lookups);
     }
 
+    public function testDoesNotCompareForAnAccountWithoutAccessToTheExtension(): void
+    {
+        $reseller = new Actor(ClientId::fromInt(self::ADMIN), ClientType::Reseller, false);
+
+        try {
+            $this->syncBinding()->compareAsActor($reseller, DomainId::fromInt(10));
+            self::fail('An account without DNS management must not see the provider zone.');
+        } catch (UserError $error) {
+            self::assertSame('errorInspectDomains', $error->messageKey);
+        }
+
+        self::assertSame(0, $this->lookups);
+    }
+
+    public function testDoesNotCompareABindingThatNoLongerBelongsToTheConnectionOwner(): void
+    {
+        // The domain's hosting provider is no longer the connection owner.
+        $this->connectionOwner = 5;
+
+        try {
+            $this->syncBinding()->compareAsActor($this->admin(), DomainId::fromInt(10));
+            self::fail('The connection owner must not read the zone of a domain it no longer hosts.');
+        } catch (UserError $error) {
+            self::assertSame('noteOrphaned', $error->messageKey);
+        }
+
+        self::assertSame(0, $this->lookups);
+    }
+
+    public function testDoesNotCompareAZoneWhoseDnsIsDisabled(): void
+    {
+        $this->dnsEnabled = false;
+
+        try {
+            $this->syncBinding()->compareAsActor($this->admin(), DomainId::fromInt(10));
+            self::fail('There is no Plesk zone to compare.');
+        } catch (UserError $error) {
+            self::assertSame('noteDnsDisabled', $error->messageKey);
+        }
+
+        self::assertSame(0, $this->lookups);
+    }
+
     public function testReportsAProviderZoneThatIsGoneWhenComparing(): void
     {
         $this->providerZoneExists = false;
@@ -475,7 +545,7 @@ final class SyncBindingTest extends TestCase
             $this->zone,
             ClientId::fromInt(self::ADMIN),
             ClientId::fromInt(self::ADMIN),
-            true,
+            $this->dnsEnabled,
             dnsSecondary: $this->secondary,
         );
 
@@ -518,6 +588,10 @@ final class SyncBindingTest extends TestCase
             ?UnsupportedRecordCollection $unreadable = null,
         ): RecordPlan {
             $this->passedUnreadable = $unreadable;
+            $this->planned = [
+                'desired' => $desired,
+                'nameserverHosts' => array_values(array_filter($nameserverHosts, 'is_string')),
+            ];
 
             return RecordPlan::empty();
         });
@@ -542,7 +616,7 @@ final class SyncBindingTest extends TestCase
         $dnsZones->method('load')->willReturnCallback(function (ZoneName $name, ?ProxyPolicy $proxy = null): Zone {
             $this->proxyDefaults[] = $proxy !== null && $proxy->default;
 
-            return new Zone($name, RecordSet::fromRecords(), $this->unreadable);
+            return new Zone($name, $this->panelRecords ?? RecordSet::fromRecords(), $this->unreadable);
         });
         $syncRuns = self::createStub(SyncRunRepository::class);
         $syncRuns->method('record')->willReturnCallback(function (
@@ -588,7 +662,7 @@ final class SyncBindingTest extends TestCase
         $connections->method('find')->willReturn(new ProviderConnection(
             $this->connectionId(),
             ProviderId::fromString('cloudflare'),
-            ClientId::fromInt(self::ADMIN),
+            ClientId::fromInt($this->connectionOwner),
             'Test',
             ProviderAccountId::fromString('account-1'),
             ConnectionStatus::Active,
