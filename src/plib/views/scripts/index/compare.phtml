@@ -1,0 +1,12 @@
+<?= $this->renderSmallTools($this->backTools) ?>
+<p><?= $this->escape($this->lmsg('compareIntro')) ?></p>
+<?php if ($this->plan !== null): ?>
+    <?php if ($this->plan->isInSync() && $this->plan->failures->isEmpty() && $this->plan->unreadable->isEmpty()): ?>
+        <p><?= $this->escape($this->lmsg('compareInSync')) ?></p>
+    <?php endif; ?>
+    <p><?= $this->escape($this->lmsg('compareUnchanged', ['count' => (int) $this->plan->unchanged])) ?></p>
+    <?php if ($this->list !== null): ?>
+        <?= $this->renderList($this->list) ?>
+    <?php endif; ?>
+    <?= str_replace("'btn-send'", "'btn-send-sync'", (string) $this->syncForm) ?>
+<?php endif; ?>

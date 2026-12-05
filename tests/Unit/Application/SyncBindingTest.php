@@ -12,6 +12,7 @@ use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Application\ProviderRegistry;
 use PleskExt\DnsProviders\Application\SyncBinding;
 use PleskExt\DnsProviders\Application\SyncRetry;
+use PleskExt\DnsProviders\Domain\Actor;
 use PleskExt\DnsProviders\Domain\ApplyResult;
 use PleskExt\DnsProviders\Domain\BindingAuthorization;
 use PleskExt\DnsProviders\Domain\BindingId;
@@ -36,6 +37,7 @@ use PleskExt\DnsProviders\Domain\ProxyPolicy;
 use PleskExt\DnsProviders\Domain\RecordFailure;
 use PleskExt\DnsProviders\Domain\RecordFailureCollection;
 use PleskExt\DnsProviders\Domain\RecordName;
+use PleskExt\DnsProviders\Domain\RecordPlan;
 use PleskExt\DnsProviders\Domain\RecordSet;
 use PleskExt\DnsProviders\Domain\Secret;
 use PleskExt\DnsProviders\Domain\UnsupportedRecord;
@@ -99,6 +101,9 @@ final class SyncBindingTest extends TestCase
 
     /** How often the provider was asked for the zone. */
     private int $lookups = 0;
+
+    /** Whether the provider still has the bound zone. */
+    private bool $providerZoneExists = true;
 
     /** What the provider throws instead of answering. */
     private ?ProviderException $providerFailure = null;
@@ -396,6 +401,72 @@ final class SyncBindingTest extends TestCase
         self::assertNull($this->outages->lastRecorded($this->cloudflare()));
     }
 
+    public function testComparesWithTheArgumentsOfASynchronization(): void
+    {
+        $this->unreadable = new UnsupportedRecordCollection(new UnsupportedRecord(
+            RecordName::fromString('_long.example.com'),
+            'TXT',
+            'The value is too long.',
+        ));
+        $this->whileLocking = static function (): void {
+            self::fail('A comparison only reads; it does not wait for the zone lock.');
+        };
+
+        $plan = $this->syncBinding()->compareAsActor($this->admin(), DomainId::fromInt(10));
+
+        self::assertSame(1, $this->passedUnreadable?->count(), 'The provider must keep the live records of that name.');
+        self::assertSame(1, $plan->unreadable->count(), 'The page shows what cannot be synchronized.');
+        self::assertSame([$this->stored()->proxyWebRecords], $this->proxyDefaults, 'The binding\'s proxy default applies.');
+        self::assertSame(0, $this->applied);
+        self::assertSame([], $this->runs);
+        self::assertSame('earlier failure', $this->stored()->lastError);
+    }
+
+    public function testComparesOnlyForTheAccountThatManagesTheBinding(): void
+    {
+        $other = new Actor(ClientId::fromInt(2), ClientType::Reseller, true);
+
+        try {
+            $this->syncBinding()->compareAsActor($other, DomainId::fromInt(10));
+            self::fail('Another account must not see the provider zone.');
+        } catch (UserError $error) {
+            self::assertSame('errorOtherAccount', $error->messageKey);
+        }
+
+        self::assertSame(0, $this->lookups);
+    }
+
+    public function testDoesNotCompareAZoneThatPleskServesAsSecondary(): void
+    {
+        $this->secondary = true;
+
+        try {
+            $this->syncBinding()->compareAsActor($this->admin(), DomainId::fromInt(10));
+            self::fail('Plesk\'s copy of a secondary zone is not the zone.');
+        } catch (UserError $error) {
+            self::assertSame('noteDnsSecondary', $error->messageKey);
+        }
+
+        self::assertSame(0, $this->lookups);
+    }
+
+    public function testReportsAProviderZoneThatIsGoneWhenComparing(): void
+    {
+        $this->providerZoneExists = false;
+
+        try {
+            $this->syncBinding()->compareAsActor($this->admin(), DomainId::fromInt(10));
+            self::fail('There is nothing to compare with.');
+        } catch (UserError $error) {
+            self::assertSame('noteProviderZoneMissing', $error->messageKey);
+        }
+    }
+
+    private function admin(): Actor
+    {
+        return new Actor(ClientId::fromInt(self::ADMIN), ClientType::Admin, true);
+    }
+
     private function syncBinding(): SyncBinding
     {
         $hierarchy = new ClientHierarchy(new ClientNode(ClientId::fromInt(self::ADMIN), ClientType::Admin, null));
@@ -409,11 +480,15 @@ final class SyncBindingTest extends TestCase
         );
 
         $client = self::createStub(ProviderClient::class);
-        $client->method('findZone')->willReturnCallback(function (): ProviderZone {
+        $client->method('findZone')->willReturnCallback(function (): ?ProviderZone {
             $this->lookups++;
 
             if ($this->providerFailure !== null) {
                 throw $this->providerFailure;
+            }
+
+            if (!$this->providerZoneExists) {
+                return null;
             }
 
             return new ProviderZone(
@@ -435,6 +510,16 @@ final class SyncBindingTest extends TestCase
             ($this->whileApplying)();
 
             return $this->applyResult;
+        });
+        $client->method('planRecords')->willReturnCallback(function (
+            ProviderZone $zone,
+            RecordSet $desired,
+            array $nameserverHosts = [],
+            ?UnsupportedRecordCollection $unreadable = null,
+        ): RecordPlan {
+            $this->passedUnreadable = $unreadable;
+
+            return RecordPlan::empty();
         });
         $factory = self::createStub(ProviderFactory::class);
         $factory->method('providerId')->willReturn(ProviderId::fromString('cloudflare'));

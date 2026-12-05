@@ -103,6 +103,10 @@ $section = fn (string $title): string => sprintf(
         <?= $section('sectionSync') ?>
         <div class="content">
             <div class="content-area">
+                <p><?= $this->escape($this->lmsg('syncIntro')) ?></p>
+                <p>
+                    <a href="<?= $this->escape($this->actionUrl) ?>compare?id=<?= (int) $this->domain->id->value ?>"><?= $this->escape($this->lmsg('compareLink')) ?></a>
+                </p>
                 <?= $form($this->syncForm, 'sync') ?>
             </div>
         </div>

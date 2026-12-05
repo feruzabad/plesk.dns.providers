@@ -16,12 +16,14 @@ use PleskExt\DnsProviders\Domain\DomainBinding;
 use PleskExt\DnsProviders\Domain\DomainId;
 use PleskExt\DnsProviders\Domain\DsRecord;
 use PleskExt\DnsProviders\Domain\HttpsRecord;
+use PleskExt\DnsProviders\Domain\KeptReason;
 use PleskExt\DnsProviders\Domain\MxRecord;
 use PleskExt\DnsProviders\Domain\NsRecord;
 use PleskExt\DnsProviders\Domain\PendingBinding;
 use PleskExt\DnsProviders\Domain\ProxyHost;
 use PleskExt\DnsProviders\Domain\PtrRecord;
 use PleskExt\DnsProviders\Domain\Record;
+use PleskExt\DnsProviders\Domain\RecordPlan;
 use PleskExt\DnsProviders\Domain\SrvRecord;
 use PleskExt\DnsProviders\Domain\TlsaRecord;
 use PleskExt\DnsProviders\Domain\TxtRecord;
@@ -392,14 +394,7 @@ final class IndexController extends pm_Controller_Action
             $binding = null;
         }
 
-        $syncForm = new pm_Form_Simple();
-        $syncForm->setAttrib('id', 'dns-providers-sync-form');
-        $syncForm->setAction($this->actionUrl('sync'));
-        $syncForm->addElement('hidden', 'domain_id', ['value' => (string) $domainId->value]);
-        $syncForm->addControlButtons([
-            'sendTitle' => self::lmsg('syncButton'),
-            'cancelHidden' => true,
-        ]);
+        $syncForm = $this->syncForm($domainId);
 
         $unbindForm = new pm_Form_Simple();
         $unbindForm->setAttrib('id', 'dns-providers-unbind-form');
@@ -475,6 +470,32 @@ final class IndexController extends pm_Controller_Action
         }
 
         $this->json($this->syncRunList($domainId)->fetchData());
+    }
+
+    /**
+     * What the next synchronization would do, computed now.
+     */
+    public function compareAction(): void
+    {
+        $domainId = $this->domainIdFromRequest();
+        $domain = PleskServices::domains()->find($domainId);
+
+        if ($domain === null) {
+            throw new pm_Exception(self::lmsg('domainNotFound'));
+        }
+
+        $this->subPage(self::lmsg('compareTitle', ['domain' => $domain->name->value]), 'domain?id=' . $domainId->value);
+        $this->view->assign('plan', null);
+        $this->view->assign('list', null);
+        $this->view->assign('syncForm', $this->syncForm($domainId));
+
+        try {
+            $plan = PleskServices::syncBinding()->compareAsActor($this->actor(), $domainId);
+            $this->view->assign('plan', $plan);
+            $this->view->assign('list', $this->comparisonList($plan));
+        } catch (Throwable $exception) {
+            pm_View_Status::addError($this->userMessage($exception));
+        }
     }
 
     public function syncAction(): void
@@ -823,6 +844,103 @@ final class IndexController extends pm_Controller_Action
     }
 
     /**
+     * Everything a synchronization would do, as one table; null when it
+     * would do nothing and keeps nothing.
+     */
+    private function comparisonList(RecordPlan $plan): ?pm_View_List_Simple
+    {
+        $describe = static fn (Record $record): string => $record->type()->value . ' ' . $record->name->value;
+        $row = fn (string $change, string $record, ?Record $panel, ?Record $provider, string $note): array => [
+            'change' => self::lmsg($change),
+            'record' => $record,
+            'panel' => $panel === null ? '' : $this->recordSummary($panel),
+            'provider' => $provider === null ? '' : $this->recordSummary($provider),
+            'note' => $note,
+        ];
+        $rows = [];
+
+        foreach ($plan->creates as $record) {
+            $rows[] = $row('compareCreate', $describe($record), $record, null, '');
+        }
+
+        foreach ($plan->updates as $update) {
+            $rows[] = $row(
+                'compareUpdate',
+                $describe($update->desired),
+                $update->desired,
+                $update->current,
+                self::lmsg($update->formatOnly ? 'compareNoteQuotes' : 'compareNoteUpdate'),
+            );
+        }
+
+        foreach ($plan->deletions as $record) {
+            $rows[] = $row('compareDelete', $describe($record), null, $record, self::lmsg('compareNoteDelete'));
+        }
+
+        foreach ($plan->failures as $failure) {
+            $rows[] = $row('compareNotSynchronized', $describe($failure->record), $failure->record, null, $failure->reason);
+        }
+
+        foreach ($plan->unreadable as $unreadable) {
+            $rows[] = [
+                'change' => self::lmsg('compareNotSynchronized'),
+                'record' => $unreadable->recordType . ' ' . $unreadable->name->value,
+                'panel' => '',
+                'provider' => '',
+                'note' => $unreadable->reason,
+            ];
+        }
+
+        foreach ($plan->kept as $kept) {
+            $rows[] = $row('compareKept', $describe($kept->record), null, $kept->record, self::lmsg(match ($kept->reason) {
+                KeptReason::ProviderNameserver => 'compareNoteProviderNameserver',
+                KeptReason::NameserverAddress => 'compareNoteNameserverAddress',
+                KeptReason::PanelRecordNotSynchronized => 'compareNotePanelRecord',
+            }));
+        }
+
+        foreach ($plan->unsupported as $unsupported) {
+            $rows[] = [
+                'change' => self::lmsg('compareKept'),
+                'record' => $unsupported->recordType . ' ' . $unsupported->name->value,
+                'panel' => '',
+                'provider' => '',
+                'note' => self::lmsg('compareNoteUnsupported'),
+            ];
+        }
+
+        if ($rows === []) {
+            return null;
+        }
+
+        // The comparison is computed from a provider call; it is not reloaded.
+        return $this->newList($rows, [
+            'change' => ['title' => self::lmsg('importColumnChange'), 'sortable' => false],
+            'record' => ['title' => self::lmsg('importColumnRecord'), 'sortable' => false],
+            'panel' => ['title' => self::lmsg('compareColumnPanel'), 'sortable' => false],
+            'provider' => ['title' => self::lmsg('compareColumnProvider'), 'sortable' => false],
+            'note' => ['title' => self::lmsg('importColumnNote'), 'sortable' => false],
+        ], null, null);
+    }
+
+    /**
+     * The value, TTL, and proxy state of a record for a table cell.
+     */
+    private function recordSummary(Record $record): string
+    {
+        $parts = [
+            $this->recordValue($record),
+            'TTL ' . ($record->ttl->isAuto() ? self::lmsg('ttlAuto') : (string) $record->ttl->secondsOr(0)),
+        ];
+
+        if ($record->type()->isProxyable() && $record->options->boolOr('proxied', false)) {
+            $parts[] = self::lmsg('proxyProxied');
+        }
+
+        return implode(' · ', $parts);
+    }
+
+    /**
      * The value of a record as Plesk shows it, shortened for a table cell.
      */
     private function recordValue(Record $record): string
@@ -938,6 +1056,20 @@ final class IndexController extends pm_Controller_Action
         }
 
         return null;
+    }
+
+    private function syncForm(DomainId $domainId): pm_Form_Simple
+    {
+        $form = new pm_Form_Simple();
+        $form->setAttrib('id', 'dns-providers-sync-form');
+        $form->setAction($this->actionUrl('sync'));
+        $form->addElement('hidden', 'domain_id', ['value' => (string) $domainId->value]);
+        $form->addControlButtons([
+            'sendTitle' => self::lmsg('syncButton'),
+            'cancelHidden' => true,
+        ]);
+
+        return $form;
     }
 
     /**
