@@ -302,7 +302,7 @@ final class CloudflareClient implements ProviderClient
         return new RecordPlan(
             $plan['creates'],
             array_map(
-                static fn (array $update): RecordUpdate => new RecordUpdate($update[0]->record, $update[1]),
+                static fn (array $update): RecordUpdate => new RecordUpdate($update[0]->record, $update[1], $update[2]),
                 $plan['updates'],
             ),
             array_map(static fn (CloudflareDnsRecord $raw): Record => $raw->record, $plan['deletions']),
@@ -320,7 +320,7 @@ final class CloudflareClient implements ProviderClient
      * @param list<string> $nameserverHosts
      * @return array{
      *     deletions: list<CloudflareDnsRecord>,
-     *     updates: list<array{CloudflareDnsRecord, Record}>,
+     *     updates: list<array{CloudflareDnsRecord, Record, bool}>,
      *     creates: list<Record>,
      *     unchanged: int,
      *     failures: list<RecordFailure>,
@@ -411,7 +411,7 @@ final class CloudflareClient implements ProviderClient
             $obsolete[$this->slot($raw->record)][] = $raw;
         }
 
-        /** @var list<array{CloudflareDnsRecord, Record}> $updates */
+        /** @var list<array{CloudflareDnsRecord, Record, bool}> $updates (the bool: format only) */
         $updates = [];
         $creates = [];
 
@@ -419,10 +419,14 @@ final class CloudflareClient implements ProviderClient
             if (array_key_exists($identity, $current)) {
                 $existing = $current[$identity];
 
-                if ($this->storedFingerprint($existing->record) === $this->storedFingerprint($record)) {
+                $sameValue = $this->storedFingerprint($existing->record) === $this->storedFingerprint($record);
+
+                if ($sameValue && !$existing->formatDrift) {
                     $unchanged++;
                 } else {
-                    $updates[] = [$existing, $record];
+                    // A record in an old notation is written again in the
+                    // current one, although its value is the same.
+                    $updates[] = [$existing, $record, $sameValue];
                 }
 
                 continue;
@@ -433,7 +437,7 @@ final class CloudflareClient implements ProviderClient
             $slot = $this->slot($record);
 
             if (($obsolete[$slot] ?? []) !== []) {
-                $updates[] = [array_shift($obsolete[$slot]), $record];
+                $updates[] = [array_shift($obsolete[$slot]), $record, false];
                 continue;
             }
 
@@ -486,6 +490,7 @@ final class CloudflareClient implements ProviderClient
                     $records[] = new CloudflareDnsRecord(
                         CloudflarePayload::string($item, 'id'),
                         $this->recordMapper->toDomain($item),
+                        $this->recordMapper->hasFormatDrift($item),
                     );
                 } catch (InvalidArgumentException $exception) {
                     $unsupported[] = $this->unsupportedRecord($item, $exception);

@@ -29,6 +29,7 @@ use PleskExt\DnsProviders\Domain\RecordOptions;
 use PleskExt\DnsProviders\Domain\RecordSet;
 use PleskExt\DnsProviders\Domain\Secret;
 use PleskExt\DnsProviders\Domain\Ttl;
+use PleskExt\DnsProviders\Domain\TxtRecord;
 use PleskExt\DnsProviders\Domain\UnsupportedRecord;
 use PleskExt\DnsProviders\Domain\UnsupportedRecordCollection;
 use PleskExt\DnsProviders\Domain\ZoneName;
@@ -568,6 +569,73 @@ final class CloudflareClientTest extends TestCase
         self::assertSame([], $plan->updates);
     }
 
+    public function testQuotesAnUnquotedTxtRecordOfTheSameValue(): void
+    {
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-txt', 'TXT', 'example.com', 'v=spf1 -all', 300),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+            $this->response(['success' => true, 'result' => []]),
+        ]);
+
+        $result = $client->applyRecords($this->zone(), RecordSet::fromRecords($this->txt('example.com', 'v=spf1 -all')));
+
+        self::assertSame(1, $result->updated);
+        self::assertSame(0, $result->unchanged);
+        self::assertSame('PATCH', $this->requests[1]->getMethod());
+        self::assertSame('/client/v4/zones/zone-1/dns_records/record-txt', $this->requests[1]->getUri()->getPath());
+        $body = json_decode((string) $this->requests[1]->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($body);
+        self::assertSame('"v=spf1 -all"', $body['content']);
+    }
+
+    public function testLeavesQuotedTxtRecordsOfTheSameValueAlone(): void
+    {
+        // Cloudflare serves a long value as several strings of its own split.
+        $long = str_repeat('a', 300);
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-spf', 'TXT', 'example.com', '"v=spf1 -all"', 300),
+                    $this->recordPayload('record-dkim', 'TXT', 'mail._domainkey.example.com', '"' . str_repeat('a', 255) . '" "' . str_repeat('a', 45) . '"', 300),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+        ]);
+
+        $result = $client->applyRecords($this->zone(), RecordSet::fromRecords(
+            $this->txt('example.com', 'v=spf1 -all'),
+            $this->txt('mail._domainkey.example.com', $long),
+        ));
+
+        self::assertSame(2, $result->unchanged);
+        self::assertSame(['GET'], array_map(static fn (RequestInterface $request): string => $request->getMethod(), $this->requests));
+    }
+
+    public function testPlansQuotingATxtRecordAsAFormatOnlyUpdate(): void
+    {
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-txt', 'TXT', 'example.com', 'v=spf1 -all', 300),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+        ]);
+
+        $plan = $client->planRecords($this->zone(), RecordSet::fromRecords($this->txt('example.com', 'v=spf1 -all')));
+
+        self::assertCount(1, $plan->updates);
+        self::assertTrue($plan->updates[0]->formatOnly);
+        self::assertSame(0, $plan->replacedCount());
+    }
+
     public function testPlansWhatTheSynchronizationLeavesAlone(): void
     {
         $client = $this->client([
@@ -714,6 +782,11 @@ final class CloudflareClientTest extends TestCase
             'ttl' => 300,
             'proxied' => false,
         ];
+    }
+
+    private function txt(string $name, string $text): TxtRecord
+    {
+        return new TxtRecord(RecordName::fromString($name), Ttl::seconds(300), $text);
     }
 
     private function zone(): ProviderZone

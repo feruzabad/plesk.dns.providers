@@ -160,6 +160,15 @@ final class BindDomainTest extends TestCase
         }
     }
 
+    public function testQuotingRecordsAtTheProviderReplacesNothing(): void
+    {
+        $this->plan = $this->plan(unchanged: 2, formatOnly: 1);
+
+        $this->bindDomain(null)->bind($this->reseller(), DomainId::fromInt(10), $this->connectionId());
+
+        self::assertCount(1, $this->saved);
+    }
+
     public function testBindsAnExistingProviderZoneThatPleskAlreadyMatches(): void
     {
         $this->plan = $this->plan(created: 2, unchanged: 4);

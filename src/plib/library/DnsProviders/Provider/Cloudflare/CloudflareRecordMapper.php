@@ -153,6 +153,22 @@ final class CloudflareRecordMapper
     }
 
     /**
+     * Whether a stored record is in a notation the extension no longer
+     * writes: TXT content without quotes, which the Cloudflare dashboard
+     * flags.
+     *
+     * @param array<string, mixed> $payload
+     */
+    public function hasFormatDrift(array $payload): bool
+    {
+        $content = $payload['content'] ?? null;
+
+        return ($payload['type'] ?? null) === RecordType::TXT->value
+            && is_string($content)
+            && !CloudflareTxtContent::isQuoted($content);
+    }
+
+    /**
      * @param array<string, mixed> $payload
      */
     private function ttl(array $payload): Ttl

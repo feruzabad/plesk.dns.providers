@@ -74,9 +74,12 @@ Plesk record types are taken from the Plesk 18.0.82 `dns_recs` schema.
     strings of at most 255 bytes. Taken literally, quoted content would keep
     a zone with dashboard-made TXT records from being imported, and a value
     with surrounding spaces would be rewritten on every synchronization.
-  - Records that 0.1.1 and earlier wrote unquoted keep the notice until their
-    value changes: the comparison uses the value, so a synchronization does
-    not rewrite them only to add quotes.
+  - A synchronization rewrites TXT content that is not quoted, written by
+    0.1.1 and earlier or by another tool, although its value is the same. It
+    checks only whether the content is quoted, not that it equals what the
+    extension would write: Cloudflare re-splits long quoted strings itself,
+    and an exact comparison would rewrite them on every synchronization.
+    Binding does not count such a rewrite as a change to confirm.
 - TXT content is limited to 4096 bytes in wire format, error `9015` "Record
   content exceeds the allowed length of 4096 wire format bytes": 4080
   one-byte characters (16 strings with a length byte each). The extension's

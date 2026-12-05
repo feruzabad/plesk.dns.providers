@@ -28,6 +28,15 @@ final class CloudflareTxtContent
     }
 
     /**
+     * Whether the content is a sequence of quoted strings, the notation the
+     * Cloudflare dashboard writes and expects.
+     */
+    public static function isQuoted(string $content): bool
+    {
+        return self::quotedStrings($content) !== null;
+    }
+
+    /**
      * Content that Cloudflare stores without changing the value: always
      * quoted, as its dashboard writes it. Unquoted content gets a dashboard
      * notice that TXT content must be quoted, and loses surrounding spaces.

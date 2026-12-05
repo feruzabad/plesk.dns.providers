@@ -87,6 +87,26 @@ final class CloudflareTxtContentTest extends TestCase
     }
 
     /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function notations(): iterable
+    {
+        yield 'quoted' => ['"v=spf1 -all"', true];
+        yield 'several strings' => ['"part1" "part2"', true];
+        yield 'empty string' => ['""', true];
+        yield 'unquoted' => ['v=spf1 -all', false];
+        yield 'text after a quoted string' => ['"one"two', false];
+        yield 'unterminated' => ['"open', false];
+        yield 'empty content' => ['', false];
+    }
+
+    #[DataProvider('notations')]
+    public function testTellsQuotedContentFromUnquoted(string $content, bool $quoted): void
+    {
+        self::assertSame($quoted, CloudflareTxtContent::isQuoted($content));
+    }
+
+    /**
      * @return iterable<string, array{string}>
      */
     public static function roundTrips(): iterable
