@@ -104,7 +104,10 @@ change or reject records.
 ## Consequences
 
 - Manual Cloudflare edits are overwritten on the next reconciliation. This must
-  be explained in the UI.
+  be explained in the UI. (Done 2026-12-05: the domain page says so, and
+  "Compare with the provider" shows what the next synchronization would
+  create, update, delete, and keep, from the same plan the synchronization
+  uses, without writing anything.)
 - The reconciler must be idempotent and tolerate duplicate backend invocations
   (`create` followed by `update`).
 - Provider rate limits and partial failures need bounded retries with backoff.

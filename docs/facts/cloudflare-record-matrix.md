@@ -65,13 +65,30 @@ Plesk record types are taken from the Plesk 18.0.82 `dns_recs` schema.
     (`"part1" "part2"` is one value, `part1part2`) and escapes (`\"`, `\\`).
     A quoted string longer than 255 bytes is split into several quoted
     strings, and decimal escapes (`\098`) are decoded.
-  - The Cloudflare dashboard writes TXT content quoted (`"v=spf1 -all"`).
-  - The extension reads a sequence of quoted strings as its value and writes
-    a value quoted, in strings of at most 255 bytes, only when Cloudflare
-    would change it unquoted: leading or trailing whitespace, or a leading
-    quote. Taken literally, quoted content would keep a zone with
-    dashboard-made TXT records from being imported, and a value with
-    surrounding spaces would be rewritten on every synchronization.
+  - The Cloudflare dashboard writes TXT content quoted (`"v=spf1 -all"`), and
+    shows a notice on unquoted content: "The content field of TXT records
+    must be in quotation marks. Cloudflare may add quotation marks on your
+    behalf, which will not affect how the record works."
+  - The extension reads a sequence of quoted strings as its value, and reads
+    unquoted content as the value itself. It always writes a value quoted, in
+    strings of at most 255 bytes. Taken literally, quoted content would keep
+    a zone with dashboard-made TXT records from being imported, and a value
+    with surrounding spaces would be rewritten on every synchronization.
+  - A synchronization rewrites TXT content that is not quoted, written by
+    0.1.1 and earlier or by another tool, although its value is the same. It
+    checks only whether the content is quoted, not that it equals what the
+    extension would write: Cloudflare re-splits long quoted strings itself,
+    and an exact comparison would rewrite them on every synchronization.
+    Binding does not count such a rewrite as a change to confirm, and a
+    rewrite the provider refuses is no failure: the value is already right.
+  - Quoted strings end at a character, so a long multibyte value can need
+    one string more than a split at 255 bytes: 2040 × `ü` (4080 bytes) is 4096
+    bytes in wire format split at 255 bytes, but 4097 as quoted strings. Such a
+    value is written unquoted when Cloudflare keeps it unquoted (no
+    surrounding whitespace, no leading quote) and is not rewritten; otherwise
+    the synchronization refuses it as too long before calling Cloudflare.
+    Cloudflare's own split of unquoted content at 255 bytes is assumed, not
+    observed.
 - TXT content is limited to 4096 bytes in wire format, error `9015` "Record
   content exceeds the allowed length of 4096 wire format bytes": 4080
   one-byte characters (16 strings with a length byte each). The extension's

@@ -11,12 +11,15 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use PleskExt\DnsProviders\Domain\ARecord;
 use PleskExt\DnsProviders\Domain\CnameRecord;
 use PleskExt\DnsProviders\Domain\DomainName;
 use PleskExt\DnsProviders\Domain\DsRecord;
 use PleskExt\DnsProviders\Domain\IpAddress;
+use PleskExt\DnsProviders\Domain\KeptReason;
+use PleskExt\DnsProviders\Domain\KeptRecord;
 use PleskExt\DnsProviders\Domain\NameserverSet;
 use PleskExt\DnsProviders\Domain\NsRecord;
 use PleskExt\DnsProviders\Domain\ProviderAccountId;
@@ -27,6 +30,7 @@ use PleskExt\DnsProviders\Domain\RecordOptions;
 use PleskExt\DnsProviders\Domain\RecordSet;
 use PleskExt\DnsProviders\Domain\Secret;
 use PleskExt\DnsProviders\Domain\Ttl;
+use PleskExt\DnsProviders\Domain\TxtRecord;
 use PleskExt\DnsProviders\Domain\UnsupportedRecord;
 use PleskExt\DnsProviders\Domain\UnsupportedRecordCollection;
 use PleskExt\DnsProviders\Domain\ZoneName;
@@ -527,10 +531,16 @@ final class CloudflareClientTest extends TestCase
 
         $plan = $client->planRecords($this->zone(), $desired);
 
-        self::assertSame(1, $plan->created);
-        self::assertSame(1, $plan->updated);
-        self::assertSame(1, $plan->deleted);
+        self::assertCount(1, $plan->creates);
+        self::assertSame('alias.example.com', $plan->creates[0]->name->value);
+        self::assertCount(1, $plan->updates);
+        self::assertSame(300, $plan->updates[0]->current->ttl->seconds);
+        self::assertSame(600, $plan->updates[0]->desired->ttl->seconds);
+        self::assertFalse($plan->updates[0]->formatOnly);
+        self::assertCount(1, $plan->deletions);
+        self::assertSame('_dmarc.example.com', $plan->deletions[0]->name->value);
         self::assertSame(0, $plan->unchanged);
+        self::assertSame(2, $plan->replacedCount());
         self::assertSame(
             ['GET'],
             array_map(static fn (RequestInterface $request): string => $request->getMethod(), $this->requests),
@@ -557,7 +567,221 @@ final class CloudflareClientTest extends TestCase
         )));
 
         self::assertSame(1, $plan->unchanged);
-        self::assertSame(0, $plan->updated);
+        self::assertSame([], $plan->updates);
+    }
+
+    public function testQuotesAnUnquotedTxtRecordOfTheSameValue(): void
+    {
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-txt', 'TXT', 'example.com', 'v=spf1 -all', 300),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+            $this->response(['success' => true, 'result' => []]),
+        ]);
+
+        $result = $client->applyRecords($this->zone(), RecordSet::fromRecords($this->txt('example.com', 'v=spf1 -all')));
+
+        self::assertSame(1, $result->updated);
+        self::assertSame(0, $result->unchanged);
+        self::assertSame('PATCH', $this->requests[1]->getMethod());
+        self::assertSame('/client/v4/zones/zone-1/dns_records/record-txt', $this->requests[1]->getUri()->getPath());
+        $body = json_decode((string) $this->requests[1]->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($body);
+        self::assertSame('"v=spf1 -all"', $body['content']);
+    }
+
+    public function testLeavesQuotedTxtRecordsOfTheSameValueAlone(): void
+    {
+        // Quoted content in another form than the extension writes is left
+        // alone: comparing the text exactly would rewrite such records on
+        // every synchronization. Cloudflare splits long values itself, and
+        // others write escapes or split differently.
+        $long = str_repeat('a', 300);
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-spf', 'TXT', 'example.com', '"v=spf1 -all"', 300),
+                    $this->recordPayload('record-dkim', 'TXT', 'mail._domainkey.example.com', '"' . str_repeat('a', 200) . '" "' . str_repeat('a', 100) . '"', 300),
+                    $this->recordPayload('record-dmarc', 'TXT', '_dmarc.example.com', '"v=DMARC1\\059 p=none"', 300),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+        ]);
+
+        $result = $client->applyRecords($this->zone(), RecordSet::fromRecords(
+            $this->txt('example.com', 'v=spf1 -all'),
+            $this->txt('mail._domainkey.example.com', $long),
+            $this->txt('_dmarc.example.com', 'v=DMARC1; p=none'),
+        ));
+
+        self::assertSame(3, $result->unchanged);
+        self::assertSame(['GET'], array_map(static fn (RequestInterface $request): string => $request->getMethod(), $this->requests));
+    }
+
+    /**
+     * @return iterable<string, array{list<string>}>
+     */
+    public static function listingOrders(): iterable
+    {
+        yield 'quoted first' => [['"v=spf1 -all"', 'v=spf1 -all']];
+        yield 'unquoted first' => [['v=spf1 -all', '"v=spf1 -all"']];
+    }
+
+    /**
+     * @param list<string> $contents
+     */
+    #[DataProvider('listingOrders')]
+    public function testDeletesTheUnquotedTwinOfAQuotedTxtRecord(array $contents): void
+    {
+        $records = [];
+
+        foreach ($contents as $content) {
+            $records[] = $this->recordPayload($content[0] === '"' ? 'record-quoted' : 'record-unquoted', 'TXT', 'example.com', $content, 300);
+        }
+
+        $responses = [
+            $this->response(['success' => true, 'result' => $records, 'result_info' => ['total_pages' => 1]]),
+            $this->response(['success' => true, 'result' => ['id' => 'record-unquoted']]),
+        ];
+        $desired = RecordSet::fromRecords($this->txt('example.com', 'v=spf1 -all'));
+
+        $plan = $this->client([$responses[0]])->planRecords($this->zone(), $desired);
+
+        self::assertSame(1, $plan->unchanged);
+        self::assertSame([], $plan->updates);
+        self::assertCount(1, $plan->deletions);
+
+        $result = $this->client($responses)->applyRecords($this->zone(), $desired);
+
+        self::assertSame(1, $result->unchanged);
+        self::assertSame(1, $result->deleted);
+        // The plan read the zone once; the synchronization reads and deletes.
+        self::assertSame(['GET', 'GET', 'DELETE'], array_map(static fn (RequestInterface $request): string => $request->getMethod(), $this->requests));
+        self::assertSame('/client/v4/zones/zone-1/dns_records/record-unquoted', $this->requests[2]->getUri()->getPath());
+    }
+
+    public function testRefusesATxtValueThatIsTooLongAsItWouldBeWritten(): void
+    {
+        $client = $this->client([
+            $this->response(['success' => true, 'result' => [], 'result_info' => ['total_pages' => 1]]),
+        ]);
+
+        // Within 4096 bytes split at 255 bytes, but the leading spaces need
+        // quotes, and quoted strings end at a character: 4097 bytes.
+        $result = $client->applyRecords($this->zone(), RecordSet::fromRecords(
+            $this->txt('example.com', '  ' . str_repeat('ü', 2039)),
+        ));
+
+        self::assertSame(0, $result->created);
+        self::assertCount(1, $result->failures);
+        self::assertStringContainsString('4097', $result->failures->all()[0]->reason);
+        self::assertSame(['GET'], array_map(static fn (RequestInterface $request): string => $request->getMethod(), $this->requests));
+    }
+
+    public function testARefusedQuotingLeavesTheRecordAsItIs(): void
+    {
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-txt', 'TXT', 'example.com', 'v=spf1 -all', 300),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+            $this->response([
+                'success' => false,
+                'errors' => [['code' => 9999, 'message' => 'Refused for a reason of its own.']],
+            ], 400),
+        ]);
+
+        $result = $client->applyRecords($this->zone(), RecordSet::fromRecords($this->txt('example.com', 'v=spf1 -all')));
+
+        // The value at the provider is right; only its notation is old.
+        self::assertFalse($result->hasFailures());
+        self::assertSame(0, $result->updated);
+        self::assertSame(1, $result->unchanged);
+    }
+
+    public function testAnUnquotedTxtRecordWithAnotherTtlIsARealChange(): void
+    {
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-txt', 'TXT', 'example.com', 'v=spf1 -all', 600),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+        ]);
+
+        $plan = $client->planRecords($this->zone(), RecordSet::fromRecords($this->txt('example.com', 'v=spf1 -all')));
+
+        self::assertCount(1, $plan->updates);
+        self::assertFalse($plan->updates[0]->formatOnly, 'Binding must confirm a TTL change.');
+        self::assertSame(1, $plan->replacedCount());
+    }
+
+    public function testPlansQuotingATxtRecordAsAFormatOnlyUpdate(): void
+    {
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-txt', 'TXT', 'example.com', 'v=spf1 -all', 300),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+        ]);
+
+        $plan = $client->planRecords($this->zone(), RecordSet::fromRecords($this->txt('example.com', 'v=spf1 -all')));
+
+        self::assertCount(1, $plan->updates);
+        self::assertTrue($plan->updates[0]->formatOnly);
+        self::assertSame(0, $plan->replacedCount());
+    }
+
+    public function testPlansWhatTheSynchronizationLeavesAlone(): void
+    {
+        $client = $this->client([
+            $this->response([
+                'success' => true,
+                'result' => [
+                    $this->recordPayload('record-ns', 'NS', 'example.com', 'kristin.ns.cloudflare.com', 86400),
+                    $this->recordPayload('record-ns1', 'A', 'ns1.example.com', '198.51.100.7', 300),
+                    $this->recordPayload('record-txt', 'TXT', '_dkim.example.com', '"v=DKIM1; p=old"', 300),
+                    $this->recordPayload('record-sshfp', 'SSHFP', 'host.example.com', '1 1 abcdef', 300),
+                ],
+                'result_info' => ['total_pages' => 1],
+            ]),
+        ]);
+
+        $unreadable = new UnsupportedRecordCollection(new UnsupportedRecord(
+            RecordName::fromString('_dkim.example.com'),
+            'TXT',
+            'The value cannot be read.',
+        ));
+
+        $plan = $client->planRecords($this->zone(), RecordSet::fromRecords(), ['ns1.example.com'], $unreadable);
+
+        self::assertTrue($plan->isInSync());
+        self::assertSame(
+            [
+                ['NS', 'example.com', KeptReason::ProviderNameserver],
+                ['A', 'ns1.example.com', KeptReason::NameserverAddress],
+                ['TXT', '_dkim.example.com', KeptReason::PanelRecordNotSynchronized],
+            ],
+            array_map(
+                static fn (KeptRecord $kept): array => [$kept->record->type()->value, $kept->record->name->value, $kept->reason],
+                $plan->kept,
+            ),
+        );
+        self::assertCount(1, $plan->unsupported);
+        self::assertSame('SSHFP', $plan->unsupported->all()[0]->recordType);
     }
 
     public function testKeepsLiveRecordsOfAPanelRecordThatCannotBeRead(): void
@@ -667,6 +891,11 @@ final class CloudflareClientTest extends TestCase
             'ttl' => 300,
             'proxied' => false,
         ];
+    }
+
+    private function txt(string $name, string $text): TxtRecord
+    {
+        return new TxtRecord(RecordName::fromString($name), Ttl::seconds(300), $text);
     }
 
     private function zone(): ProviderZone

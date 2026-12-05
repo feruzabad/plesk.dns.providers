@@ -16,6 +16,12 @@ final class CloudflareCapabilities
 {
     public const PROVIDER_ID = 'cloudflare';
 
+    /**
+     * "Record content exceeds the allowed length of 4096 wire format bytes"
+     * (error 9015), observed 2026-11-21.
+     */
+    public const MAX_TXT_WIRE_LENGTH = 4096;
+
     public static function create(): ProviderCapabilities
     {
         return new ProviderCapabilities(
@@ -46,9 +52,9 @@ final class CloudflareCapabilities
                     RecordTypeSet::fromTypes(RecordType::A, RecordType::AAAA, RecordType::CNAME),
                 ),
             ],
-            // "Record content exceeds the allowed length of 4096 wire format
-            // bytes" (error 9015), observed 2026-11-21.
-            maxTxtWireLength: 4096,
+            // The record model's measure: strings of 255 bytes. The client
+            // also checks the value as it is written (CloudflareTxtContent).
+            maxTxtWireLength: self::MAX_TXT_WIRE_LENGTH,
         );
     }
 

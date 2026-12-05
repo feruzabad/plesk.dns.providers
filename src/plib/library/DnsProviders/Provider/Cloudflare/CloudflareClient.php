@@ -8,8 +8,11 @@ use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Exception\GuzzleException;
 use InvalidArgumentException;
 use PleskExt\DnsProviders\Domain\AaaaRecord;
+use PleskExt\DnsProviders\Domain\Exception\RecordTooLong;
 use PleskExt\DnsProviders\Domain\ApplyResult;
 use PleskExt\DnsProviders\Domain\ARecord;
+use PleskExt\DnsProviders\Domain\KeptReason;
+use PleskExt\DnsProviders\Domain\KeptRecord;
 use PleskExt\DnsProviders\Domain\NsRecord;
 use PleskExt\DnsProviders\Domain\ProviderAccount;
 use PleskExt\DnsProviders\Domain\ProviderAccountCollection;
@@ -22,10 +25,13 @@ use PleskExt\DnsProviders\Domain\Record;
 use PleskExt\DnsProviders\Domain\RecordFailure;
 use PleskExt\DnsProviders\Domain\RecordFailureCollection;
 use PleskExt\DnsProviders\Domain\RecordName;
+use PleskExt\DnsProviders\Domain\RecordPlan;
 use PleskExt\DnsProviders\Domain\RecordSet;
 use PleskExt\DnsProviders\Domain\RecordType;
+use PleskExt\DnsProviders\Domain\RecordUpdate;
 use PleskExt\DnsProviders\Domain\Secret;
 use PleskExt\DnsProviders\Domain\Ttl;
+use PleskExt\DnsProviders\Domain\TxtRecord;
 use PleskExt\DnsProviders\Domain\UnsupportedRecord;
 use PleskExt\DnsProviders\Domain\UnsupportedRecordCollection;
 use PleskExt\DnsProviders\Domain\ZoneName;
@@ -250,6 +256,7 @@ final class CloudflareClient implements ProviderClient
         $created = 0;
         $updated = 0;
         $deleted = 0;
+        $unchanged = $plan['unchanged'];
 
         foreach ($plan['deletions'] as $raw) {
             try {
@@ -260,11 +267,18 @@ final class CloudflareClient implements ProviderClient
             }
         }
 
-        foreach ($plan['updates'] as [$existing, $record]) {
+        foreach ($plan['updates'] as [$existing, $record, $formatOnly]) {
             try {
                 $this->updateRecord($zone, $existing->id, $record);
                 $updated++;
             } catch (ProviderException $exception) {
+                if ($formatOnly && $this->isRecordFailure($exception)) {
+                    // The provider has the right value in an old notation;
+                    // that is no failure of the synchronization.
+                    $unchanged++;
+                    continue;
+                }
+
                 $this->recordFailure($exception, $record, $failures);
             }
         }
@@ -282,7 +296,7 @@ final class CloudflareClient implements ProviderClient
             $created,
             $updated,
             $deleted,
-            $plan['unchanged'],
+            $unchanged,
             new RecordFailureCollection(...$failures),
         );
     }
@@ -292,15 +306,20 @@ final class CloudflareClient implements ProviderClient
         RecordSet $desired,
         array $nameserverHosts = [],
         ?UnsupportedRecordCollection $unreadable = null,
-    ): ApplyResult {
+    ): RecordPlan {
         $plan = $this->plan($zone, $desired, $nameserverHosts, $unreadable);
 
-        return new ApplyResult(
-            count($plan['creates']),
-            count($plan['updates']),
-            count($plan['deletions']),
+        return new RecordPlan(
+            $plan['creates'],
+            array_map(
+                static fn (array $update): RecordUpdate => new RecordUpdate($update[0]->record, $update[1], $update[2]),
+                $plan['updates'],
+            ),
+            array_map(static fn (CloudflareDnsRecord $raw): Record => $raw->record, $plan['deletions']),
             $plan['unchanged'],
             new RecordFailureCollection(...$plan['failures']),
+            $plan['kept'],
+            $plan['unsupported'],
         );
     }
 
@@ -311,10 +330,12 @@ final class CloudflareClient implements ProviderClient
      * @param list<string> $nameserverHosts
      * @return array{
      *     deletions: list<CloudflareDnsRecord>,
-     *     updates: list<array{CloudflareDnsRecord, Record}>,
+     *     updates: list<array{CloudflareDnsRecord, Record, bool}>,
      *     creates: list<Record>,
      *     unchanged: int,
      *     failures: list<RecordFailure>,
+     *     kept: list<KeptRecord>,
+     *     unsupported: UnsupportedRecordCollection,
      * }
      */
     private function plan(
@@ -347,22 +368,46 @@ final class CloudflareClient implements ProviderClient
 
         $failures = [];
         $unchanged = 0;
+        $kept = [];
+        // Further live records with the value of a record in $current, such
+        // as a TXT value stored once quoted and once unquoted.
+        /** @var list<CloudflareDnsRecord> $twins */
+        $twins = [];
 
         foreach ($listing->records as $raw) {
-            if ($this->isProviderManaged($zone, $raw->record, $nameserverNames)) {
+            $managedBecause = $this->providerManagedReason($zone, $raw->record, $nameserverNames);
+
+            if ($managedBecause !== null) {
+                $kept[] = new KeptRecord($raw->record, $managedBecause);
                 continue;
             }
 
-            $current[$raw->record->identityKey()] = $raw;
+            $identity = $raw->record->identityKey();
+            $first = $current[$identity] ?? null;
+
+            if ($first === null) {
+                $current[$identity] = $raw;
+                continue;
+            }
+
+            // One record stands for the value; the one in the current
+            // notation is preferred, so that nothing has to be rewritten.
+            if ($first->formatDrift && !$raw->formatDrift) {
+                $current[$identity] = $raw;
+                $twins[] = $first;
+            } else {
+                $twins[] = $raw;
+            }
         }
 
         foreach ($desired as $record) {
-            if ($this->isProviderManaged($zone, $record, $nameserverNames)) {
+            if ($this->providerManagedReason($zone, $record, $nameserverNames) !== null) {
                 continue;
             }
 
             try {
                 $this->capabilities()->validateRecord($record);
+                $this->validateTxtLength($record);
             } catch (InvalidArgumentException $exception) {
                 $failures[] = new RecordFailure($record, $exception->getMessage(), false);
                 $rejectedSlots[$this->slot($record)] = true;
@@ -384,17 +429,30 @@ final class CloudflareClient implements ProviderClient
         $obsolete = [];
 
         foreach ($current as $identity => $raw) {
-            if (
-                array_key_exists($identity, $desiredByIdentity)
-                || array_key_exists($this->slot($raw->record), $rejectedSlots)
-            ) {
+            if (array_key_exists($identity, $desiredByIdentity)) {
+                continue;
+            }
+
+            if (array_key_exists($this->slot($raw->record), $rejectedSlots)) {
+                $kept[] = new KeptRecord($raw->record, KeptReason::PanelRecordNotSynchronized);
                 continue;
             }
 
             $obsolete[$this->slot($raw->record)][] = $raw;
         }
 
-        /** @var list<array{CloudflareDnsRecord, Record}> $updates */
+        // A twin is surplus whatever Plesk has: it goes like an obsolete
+        // record, unless its type and name are kept.
+        foreach ($twins as $raw) {
+            if (array_key_exists($this->slot($raw->record), $rejectedSlots)) {
+                $kept[] = new KeptRecord($raw->record, KeptReason::PanelRecordNotSynchronized);
+                continue;
+            }
+
+            $obsolete[$this->slot($raw->record)][] = $raw;
+        }
+
+        /** @var list<array{CloudflareDnsRecord, Record, bool}> $updates (the bool: format only) */
         $updates = [];
         $creates = [];
 
@@ -402,10 +460,14 @@ final class CloudflareClient implements ProviderClient
             if (array_key_exists($identity, $current)) {
                 $existing = $current[$identity];
 
-                if ($this->storedFingerprint($existing->record) === $this->storedFingerprint($record)) {
+                $sameValue = $this->storedFingerprint($existing->record) === $this->storedFingerprint($record);
+
+                if ($sameValue && !$existing->formatDrift) {
                     $unchanged++;
                 } else {
-                    $updates[] = [$existing, $record];
+                    // A record in an old notation is written again in the
+                    // current one, although its value is the same.
+                    $updates[] = [$existing, $record, $sameValue];
                 }
 
                 continue;
@@ -416,7 +478,7 @@ final class CloudflareClient implements ProviderClient
             $slot = $this->slot($record);
 
             if (($obsolete[$slot] ?? []) !== []) {
-                $updates[] = [array_shift($obsolete[$slot]), $record];
+                $updates[] = [array_shift($obsolete[$slot]), $record, false];
                 continue;
             }
 
@@ -442,6 +504,8 @@ final class CloudflareClient implements ProviderClient
             ],
             'unchanged' => $unchanged,
             'failures' => $failures,
+            'kept' => $kept,
+            'unsupported' => $listing->unsupported,
         ];
     }
 
@@ -467,6 +531,7 @@ final class CloudflareClient implements ProviderClient
                     $records[] = new CloudflareDnsRecord(
                         CloudflarePayload::string($item, 'id'),
                         $this->recordMapper->toDomain($item),
+                        $this->recordMapper->hasFormatDrift($item),
                     );
                 } catch (InvalidArgumentException $exception) {
                     $unsupported[] = $this->unsupportedRecord($item, $exception);
@@ -539,16 +604,21 @@ final class CloudflareClient implements ProviderClient
     }
 
     /**
+     * Why the provider keeps the record, or null when it is synchronized.
+     *
      * @param list<string> $nameservers the provider's apex name servers and the panel's name-server host names
      */
-    private function isProviderManaged(ProviderZone $zone, Record $record, array $nameservers): bool
+    private function providerManagedReason(ProviderZone $zone, Record $record, array $nameservers): ?KeptReason
     {
         if ($record->type() === RecordType::NS && $zone->name->isApexOf($record->name)) {
-            return true;
+            return KeptReason::ProviderNameserver;
         }
 
-        return ($record instanceof ARecord || $record instanceof AaaaRecord)
-            && in_array($record->name->value, $nameservers, true);
+        if (($record instanceof ARecord || $record instanceof AaaaRecord) && in_array($record->name->value, $nameservers, true)) {
+            return KeptReason::NameserverAddress;
+        }
+
+        return null;
     }
 
     /**
@@ -556,17 +626,43 @@ final class CloudflareClient implements ProviderClient
      */
     private function recordFailure(ProviderException $exception, Record $record, array &$failures): void
     {
-        if (
+        if (!$this->isRecordFailure($exception)) {
+            throw $exception;
+        }
+
+        $failures[] = new RecordFailure($record, $exception->getMessage(), false);
+    }
+
+    /**
+     * Whether the provider refused this record, rather than the request as a
+     * whole failing.
+     */
+    private function isRecordFailure(ProviderException $exception): bool
+    {
+        return !(
             $exception instanceof AuthenticationFailed
             || $exception instanceof AccessDenied
             || $exception instanceof RateLimited
             || $exception instanceof ProviderUnavailable
             || $exception->retryable
-        ) {
-            throw $exception;
+        );
+    }
+
+    /**
+     * The record model measures a TXT value in strings of 255 bytes; quoted
+     * strings end at a character and can need one more.
+     */
+    private function validateTxtLength(Record $record): void
+    {
+        if (!$record instanceof TxtRecord) {
+            return;
         }
 
-        $failures[] = new RecordFailure($record, $exception->getMessage(), false);
+        $wireLength = CloudflareTxtContent::wireLength($record->text, CloudflareCapabilities::MAX_TXT_WIRE_LENGTH);
+
+        if ($wireLength > CloudflareCapabilities::MAX_TXT_WIRE_LENGTH) {
+            throw RecordTooLong::txt($wireLength, CloudflareCapabilities::MAX_TXT_WIRE_LENGTH, $this->providerId());
+        }
     }
 
     private function hasNextPage(CloudflareResponse $response, int $nextPage): bool

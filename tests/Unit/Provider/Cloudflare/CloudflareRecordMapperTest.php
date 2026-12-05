@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PleskExt\DnsProviders\Tests\Unit\Provider\Cloudflare;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use PleskExt\DnsProviders\Domain\ARecord;
 use PleskExt\DnsProviders\Domain\CaaRecord;
@@ -134,6 +135,38 @@ final class CloudflareRecordMapperTest extends TestCase
 
         self::assertInstanceOf(TxtRecord::class, $mapped);
         self::assertSame('v=spf1 -all', $mapped->text);
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function storedTxtContent(): iterable
+    {
+        yield 'unquoted' => ['v=spf1 -all', true];
+        yield 'quoted' => ['"v=spf1 -all"', false];
+        yield 'empty' => ['', false];
+        // Quoting would make it longer than Cloudflare accepts.
+        yield 'unquoted at the limit' => [str_repeat('ü', 2040), false];
+    }
+
+    #[DataProvider('storedTxtContent')]
+    public function testTellsTxtContentInAnOldNotation(string $content, bool $drift): void
+    {
+        self::assertSame($drift, $this->mapper->hasFormatDrift([
+            'id' => 'record-id',
+            'type' => 'TXT',
+            'name' => 'example.com',
+            'content' => $content,
+            'ttl' => 1,
+        ]));
+    }
+
+    public function testQuotesATxtValue(): void
+    {
+        // Unquoted TXT content gets a notice in the Cloudflare dashboard.
+        $record = new TxtRecord(RecordName::fromString('_dmarc.example.com'), Ttl::auto(), 'v=DMARC1; p=none');
+
+        self::assertSame('"v=DMARC1; p=none"', $this->mapper->toPayload($record)['content']);
     }
 
     public function testQuotesATxtValueCloudflareWouldTrim(): void

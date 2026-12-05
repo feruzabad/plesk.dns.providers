@@ -17,6 +17,8 @@ use PleskExt\DnsProviders\Domain\PleskDomain;
 use PleskExt\DnsProviders\Domain\ProviderId;
 use PleskExt\DnsProviders\Domain\ProviderZone;
 use PleskExt\DnsProviders\Domain\ProxyPolicy;
+use PleskExt\DnsProviders\Domain\RecordPlan;
+use PleskExt\DnsProviders\Domain\Zone;
 use PleskExt\DnsProviders\Domain\ZoneName;
 use PleskExt\DnsProviders\Port\BindingRepository;
 use PleskExt\DnsProviders\Port\ClientHierarchyRepository;
@@ -73,27 +75,48 @@ final readonly class SyncBinding
 
     public function syncAsActor(Actor $actor, DomainId $domainId, string $trigger = 'manual'): DomainBinding
     {
-        if (!$actor->canAccessExtension()) {
-            throw new UserError('errorSynchronizeDomains');
-        }
-
-        $binding = $this->bindings->findByDomainId($domainId);
-
-        if ($binding === null) {
-            throw new UserError('errorNotBound');
-        }
-
-        if (!$binding->managedByClientId->equals($actor->clientId)) {
-            throw new UserError('errorOtherAccount');
-        }
-
-        $domain = $this->domains->find($domainId);
-
-        if ($domain === null) {
-            throw new UserError('errorDomainNotFound');
-        }
+        [$binding, $domain] = $this->managedBinding($actor, $domainId, 'errorSynchronizeDomains');
 
         return $this->sync($binding, $domain, $trigger);
+    }
+
+    /**
+     * What a synchronization of the domain would do now, without doing it:
+     * the provider is read, nothing is written or recorded.
+     */
+    public function compareAsActor(Actor $actor, DomainId $domainId): RecordPlan
+    {
+        [$binding, $domain] = $this->managedBinding($actor, $domainId, 'errorInspectDomains');
+
+        if (!$domain->dnsEnabled || $domain->dnsSecondary) {
+            throw new UserError($domain->dnsEnabled ? 'noteDnsSecondary' : 'noteDnsDisabled');
+        }
+
+        $connection = $this->connections->find($binding->connectionId);
+
+        if (
+            $connection === null
+            || !$this->authorization->isValidBinding($connection, $domain->ownerClientId, $this->clients->load())
+        ) {
+            throw new UserError('noteOrphaned');
+        }
+
+        $client = $this->providers->get($connection->providerId)
+            ->create($connection, $this->credentials->reveal($connection->id));
+        $providerZone = $client->findZone($binding->zoneName, $connection->externalAccountId);
+
+        if ($providerZone === null) {
+            throw new UserError('noteProviderZoneMissing');
+        }
+
+        $panelZone = $this->panelZone($binding);
+
+        return $client->planRecords(
+            $providerZone,
+            $panelZone->recordsToSynchronize(),
+            $panelZone->nameserverHosts(),
+            $panelZone->unreadable,
+        )->withUnreadable($panelZone->unreadable);
     }
 
     /**
@@ -249,7 +272,7 @@ final readonly class SyncBinding
                 );
             }
 
-            $panelZone = $this->dnsZones->load($binding->zoneName, $this->proxyPolicy($binding));
+            $panelZone = $this->panelZone($binding);
             // Records at the names of Plesk's own name servers are not
             // synchronized, so the provider's records at those names are
             // left alone instead of being deleted. The same holds for the
@@ -363,6 +386,45 @@ final readonly class SyncBinding
         }
 
         return $current;
+    }
+
+    /**
+     * The binding's account manages it, and its domain exists.
+     *
+     * @return array{DomainBinding, PleskDomain}
+     */
+    private function managedBinding(Actor $actor, DomainId $domainId, string $deniedKey): array
+    {
+        if (!$actor->canAccessExtension()) {
+            throw new UserError($deniedKey);
+        }
+
+        $binding = $this->bindings->findByDomainId($domainId);
+
+        if ($binding === null) {
+            throw new UserError('errorNotBound');
+        }
+
+        if (!$binding->managedByClientId->equals($actor->clientId)) {
+            throw new UserError('errorOtherAccount');
+        }
+
+        $domain = $this->domains->find($domainId);
+
+        if ($domain === null) {
+            throw new UserError('errorDomainNotFound');
+        }
+
+        return [$binding, $domain];
+    }
+
+    /**
+     * The Plesk zone as the synchronization sends it, so that a comparison
+     * and a synchronization see the same records.
+     */
+    private function panelZone(DomainBinding $binding): Zone
+    {
+        return $this->dnsZones->load($binding->zoneName, $this->proxyPolicy($binding));
     }
 
     private function proxyPolicy(DomainBinding $binding): ProxyPolicy

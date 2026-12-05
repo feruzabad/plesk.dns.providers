@@ -10,7 +10,6 @@ use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Application\BindDomain;
 use PleskExt\DnsProviders\Application\ProviderRegistry;
 use PleskExt\DnsProviders\Domain\Actor;
-use PleskExt\DnsProviders\Domain\ApplyResult;
 use PleskExt\DnsProviders\Domain\BindingAuthorization;
 use PleskExt\DnsProviders\Domain\BindingId;
 use PleskExt\DnsProviders\Domain\BindingMode;
@@ -31,8 +30,11 @@ use PleskExt\DnsProviders\Domain\ProviderId;
 use PleskExt\DnsProviders\Domain\ProviderZone;
 use PleskExt\DnsProviders\Domain\ProviderZoneId;
 use PleskExt\DnsProviders\Domain\RecordFailureCollection;
+use PleskExt\DnsProviders\Domain\Record;
 use PleskExt\DnsProviders\Domain\RecordName;
+use PleskExt\DnsProviders\Domain\RecordPlan;
 use PleskExt\DnsProviders\Domain\RecordSet;
+use PleskExt\DnsProviders\Domain\RecordUpdate;
 use PleskExt\DnsProviders\Domain\Secret;
 use PleskExt\DnsProviders\Domain\UnsupportedRecord;
 use PleskExt\DnsProviders\Domain\UnsupportedRecordCollection;
@@ -65,14 +67,14 @@ final class BindDomainTest extends TestCase
     private ?InMemoryPanelZone $panel = null;
 
     /** What the provider says the first synchronization would do. */
-    private ApplyResult $plan;
+    private RecordPlan $plan;
 
     /** @var array{desired: RecordSet, nameserverHosts: list<string>, unreadable: ?UnsupportedRecordCollection}|null */
     private ?array $planned = null;
 
     protected function setUp(): void
     {
-        $this->plan = ApplyResult::empty();
+        $this->plan = RecordPlan::empty();
     }
 
     public function testCurrentHostingProviderReplacesABindingLeftByThePreviousOne(): void
@@ -116,7 +118,7 @@ final class BindDomainTest extends TestCase
 
     public function testAsksBeforeReplacingTheRecordsOfAnExistingProviderZone(): void
     {
-        $this->plan = new ApplyResult(0, 1, 1, 0, new RecordFailureCollection());
+        $this->plan = $this->plan(updated: 1, deleted: 1);
 
         try {
             $this->bindDomain(null)->bind($this->reseller(), DomainId::fromInt(10), $this->connectionId());
@@ -132,7 +134,7 @@ final class BindDomainTest extends TestCase
 
     public function testReplacesTheRecordsOfAnExistingProviderZoneWhenConfirmed(): void
     {
-        $this->plan = new ApplyResult(0, 1, 0, 0, new RecordFailureCollection());
+        $this->plan = $this->plan(updated: 1);
 
         $this->bindDomain(null)->bind(
             $this->reseller(),
@@ -148,7 +150,7 @@ final class BindDomainTest extends TestCase
     public function testCountsWhatTheFirstSynchronizationWouldUpdateOrDelete(): void
     {
         // Records the synchronization only adds replace nothing.
-        $this->plan = new ApplyResult(5, 1, 2, 3, new RecordFailureCollection());
+        $this->plan = $this->plan(created: 5, updated: 1, deleted: 2, unchanged: 3);
 
         try {
             $this->bindDomain(null)->bind($this->reseller(), DomainId::fromInt(10), $this->connectionId());
@@ -158,9 +160,18 @@ final class BindDomainTest extends TestCase
         }
     }
 
+    public function testQuotingRecordsAtTheProviderReplacesNothing(): void
+    {
+        $this->plan = $this->plan(unchanged: 2, formatOnly: 1);
+
+        $this->bindDomain(null)->bind($this->reseller(), DomainId::fromInt(10), $this->connectionId());
+
+        self::assertCount(1, $this->saved);
+    }
+
     public function testBindsAnExistingProviderZoneThatPleskAlreadyMatches(): void
     {
-        $this->plan = new ApplyResult(2, 0, 0, 4, new RecordFailureCollection());
+        $this->plan = $this->plan(created: 2, unchanged: 4);
 
         $this->bindDomain(null)->bind($this->reseller(), DomainId::fromInt(10), $this->connectionId());
 
@@ -194,7 +205,7 @@ final class BindDomainTest extends TestCase
     {
         // The import binds only when Plesk reproduces the provider zone; only
         // proxy states may still differ.
-        $this->plan = new ApplyResult(0, 1, 0, 0, new RecordFailureCollection());
+        $this->plan = $this->plan(updated: 1);
 
         $this->bindDomain(null)->bind(
             $this->reseller(),
@@ -209,7 +220,7 @@ final class BindDomainTest extends TestCase
 
     public function testARefusedBindKeepsTheBindingLeftByThePreviousHostingProvider(): void
     {
-        $this->plan = new ApplyResult(0, 1, 0, 0, new RecordFailureCollection());
+        $this->plan = $this->plan(updated: 1);
 
         try {
             $this->bindDomain($this->binding(7, managedBy: 1))->bind($this->reseller(), DomainId::fromInt(10), $this->connectionId());
@@ -262,7 +273,7 @@ final class BindDomainTest extends TestCase
             new NameserverSet(),
         ));
         $client->method('planRecords')->willReturnCallback(
-            function (ProviderZone $zone, RecordSet $desired, array $nameserverHosts = [], ?UnsupportedRecordCollection $unreadable = null): ApplyResult {
+            function (ProviderZone $zone, RecordSet $desired, array $nameserverHosts = [], ?UnsupportedRecordCollection $unreadable = null): RecordPlan {
                 $this->planned = [
                     'desired' => $desired,
                     'nameserverHosts' => array_values(array_filter($nameserverHosts, 'is_string')),
@@ -327,5 +338,31 @@ final class BindDomainTest extends TestCase
     private function connectionId(): ConnectionId
     {
         return ConnectionId::fromString('0123456789abcdef0123456789abcdef');
+    }
+
+    /**
+     * A plan with the given number of records in each part.
+     */
+    private function plan(
+        int $created = 0,
+        int $updated = 0,
+        int $deleted = 0,
+        int $unchanged = 0,
+        int $formatOnly = 0,
+    ): RecordPlan {
+        $record = static fn (int $index): Record => RecordFactory::a('host' . $index . '.moved.example', '192.0.2.10');
+        $updates = [];
+
+        for ($index = 0; $index < $updated + $formatOnly; $index++) {
+            $updates[] = new RecordUpdate($record($index), $record($index), $index >= $updated);
+        }
+
+        return new RecordPlan(
+            $created === 0 ? [] : array_map($record, range(1, $created)),
+            $updates,
+            $deleted === 0 ? [] : array_map($record, range(1, $deleted)),
+            $unchanged,
+            new RecordFailureCollection(),
+        );
     }
 }

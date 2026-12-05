@@ -28,22 +28,84 @@ final class CloudflareTxtContent
     }
 
     /**
-     * Content that Cloudflare stores without changing the value. A value it
-     * would trim, or would read as quoted strings, is written quoted.
+     * Whether the content is a sequence of quoted strings, the notation the
+     * Cloudflare dashboard writes and expects.
      */
-    public static function encode(string $value): string
+    public static function isQuoted(string $content): bool
     {
-        if ($value !== '' && $value === trim($value) && !str_starts_with($value, '"')) {
+        return self::quotedStrings($content) !== null;
+    }
+
+    /**
+     * Content that Cloudflare stores without changing the value: quoted, as
+     * its dashboard writes it. Unquoted content gets a dashboard notice that
+     * TXT content must be quoted, and loses surrounding spaces.
+     *
+     * Quoted strings end at a character, so a long multibyte value can need
+     * one string more than Cloudflare's own split of unquoted content at 255
+     * bytes. When that string would take the value over the limit, a value
+     * Cloudflare keeps unquoted is written unquoted.
+     *
+     * @param int|null $maxWireLength the longest value the provider accepts
+     */
+    public static function encode(string $value, ?int $maxWireLength = null): string
+    {
+        $chunks = self::chunks($value);
+
+        if (
+            $maxWireLength !== null
+            && self::quotedWireLength($chunks) > $maxWireLength
+            && self::keepsUnquoted($value)
+        ) {
             return $value;
         }
 
         $strings = [];
 
-        foreach (self::chunks($value) as $chunk) {
+        foreach ($chunks as $chunk) {
             $strings[] = '"' . addcslashes($chunk, '"\\') . '"';
         }
 
         return implode(' ', $strings);
+    }
+
+    /**
+     * The length in DNS wire format of the value as encode() writes it.
+     */
+    public static function wireLength(string $value, ?int $maxWireLength = null): int
+    {
+        $content = self::encode($value, $maxWireLength);
+
+        if (self::isQuoted($content)) {
+            return self::quotedWireLength(self::chunks($value));
+        }
+
+        // Cloudflare splits unquoted content into strings of 255 bytes.
+        $bytes = strlen($value);
+
+        return $bytes + max(1, intdiv($bytes + self::STRING_BYTES - 1, self::STRING_BYTES));
+    }
+
+    /**
+     * Whether Cloudflare stores the value unquoted as it is.
+     */
+    private static function keepsUnquoted(string $value): bool
+    {
+        return $value !== '' && $value === trim($value) && !str_starts_with($value, '"');
+    }
+
+    /**
+     * @param list<string> $chunks
+     */
+    private static function quotedWireLength(array $chunks): int
+    {
+        $length = 0;
+
+        foreach ($chunks as $chunk) {
+            $length += strlen($chunk) + 1;
+        }
+
+        return $length;
     }
 
     /**

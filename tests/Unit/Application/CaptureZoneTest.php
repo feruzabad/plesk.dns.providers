@@ -12,7 +12,6 @@ use PleskExt\DnsProviders\Application\CaptureZone;
 use PleskExt\DnsProviders\Application\Exception\UserError;
 use PleskExt\DnsProviders\Application\ProviderRegistry;
 use PleskExt\DnsProviders\Application\SyncBinding;
-use PleskExt\DnsProviders\Domain\ApplyResult;
 use PleskExt\DnsProviders\Domain\BindingAuthorization;
 use PleskExt\DnsProviders\Domain\BindingId;
 use PleskExt\DnsProviders\Domain\BindingMode;
@@ -33,6 +32,8 @@ use PleskExt\DnsProviders\Domain\ProviderId;
 use PleskExt\DnsProviders\Domain\ProviderZone;
 use PleskExt\DnsProviders\Domain\ProviderZoneId;
 use PleskExt\DnsProviders\Domain\RecordFailureCollection;
+use PleskExt\DnsProviders\Domain\RecordPlan;
+use PleskExt\DnsProviders\Domain\RecordUpdate;
 use PleskExt\DnsProviders\Domain\Secret;
 use PleskExt\DnsProviders\Domain\ZoneName;
 use PleskExt\DnsProviders\Domain\ZoneStatus;
@@ -124,7 +125,7 @@ final class CaptureZoneTest extends TestCase
             ZoneStatus::Pending,
             new NameserverSet(),
         ));
-        $client->method('planRecords')->willReturn(ApplyResult::empty());
+        $client->method('planRecords')->willReturn(RecordPlan::empty());
         $bindings = self::createMock(BindingRepository::class);
         $bindings->method('findByZoneName')->willReturn(null);
         $bindings->method('findByDomainId')->willReturn(null);
@@ -149,7 +150,13 @@ final class CaptureZoneTest extends TestCase
             new NameserverSet(),
         ));
         // The first synchronization would change the provider's record.
-        $client->method('planRecords')->willReturn(new ApplyResult(0, 1, 0, 0, new RecordFailureCollection()));
+        $client->method('planRecords')->willReturn(new RecordPlan(
+            [],
+            [new RecordUpdate(RecordFactory::a('www.example.com', '192.0.2.1'), RecordFactory::a('www.example.com', '192.0.2.2'))],
+            [],
+            0,
+            new RecordFailureCollection(),
+        ));
 
         try {
             $this->captureZone(self::ADMIN, self::ADMIN, $client)->capture($this->zone);
