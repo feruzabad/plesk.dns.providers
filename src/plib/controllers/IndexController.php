@@ -478,6 +478,15 @@ final class IndexController extends pm_Controller_Action
     public function compareAction(): void
     {
         $domainId = $this->domainIdFromRequest();
+        $binding = PleskServices::bindings()->findByDomainId($domainId);
+
+        // Only the account that manages the binding learns that the domain
+        // exists, as on the domain page; everyone else gets the same answer
+        // for every ID.
+        if ($binding === null || !$binding->managedByClientId->equals($this->actor()->clientId)) {
+            throw new pm_Exception(self::lmsg('domainNotFound'));
+        }
+
         $domain = PleskServices::domains()->find($domainId);
 
         if ($domain === null) {
