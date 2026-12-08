@@ -8,7 +8,7 @@ final class Extension
 {
     public const ID = 'dns-providers';
     public const NAME = 'DNS Providers';
-    public const VERSION = '0.1.2';
+    public const VERSION = '0.2.0';
 
     /**
      * Key of the sub-form injected into Plesk's own forms.

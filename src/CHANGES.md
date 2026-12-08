@@ -1,4 +1,4 @@
-# 0.1.2
+# 0.2.0
 
 * Compare a bound domain with its provider zone: the domain page links to a
   list of what the next synchronization would create, update, delete, and
