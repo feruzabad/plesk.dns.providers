@@ -1,3 +1,7 @@
+# 0.2.1
+
+* Updated Guzzle to 8.8.1.
+
 # 0.2.0
 
 * Compare a bound domain with its provider zone: the domain page links to a
